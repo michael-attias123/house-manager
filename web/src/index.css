@@ -54,6 +54,36 @@
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
   --color-viz: var(--viz-mark);
+
+  /* Semantic roles. Components use these, never raw palette classes; the
+     values live in the theme blocks below. */
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-focus: var(--focus);
+  --color-scrim: var(--scrim);
+
+  --font-display: var(--font-sans);
+
+  /* Shape: controls, cards and list groups, sheets. Pills only for chips. */
+  --radius-control: 0.75rem;
+  --radius-card: 0.875rem;
+  --radius-sheet: 1.375rem;
+
+  /* One elevation for things that float over the page (sheet, fab, toast). */
+  --shadow-raised: 0 6px 20px -6px rgb(0 0 0 / 0.25), 0 2px 6px -2px rgb(0 0 0 / 0.12);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
@@ -66,7 +96,45 @@
   --line: #e2e8f0;
   /* Single-hue chart marks; validated with the dataviz palette checks. */
   --viz-mark: #0d9488;
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-soft: #ccfbf1;
+  --accent-ink: #0f766e;
+  --on-accent: #ffffff;
+  --positive: #047857;
+  --positive-soft: #d1fae5;
+  --negative: #be123c;
+  --negative-soft: #ffe4e6;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --info: #1d4ed8;
+  --info-soft: #dbeafe;
+  --focus: #0f766e;
+  --scrim: rgb(15 23 42 / 0.45);
   color-scheme: light;
+
+  /* Motion: durations collapse under reduced motion (below). */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+
+  /* Layers. */
+  --z-nav: 30;
+  --z-fab: 35;
+  --z-sheet: 50;
+  --z-toast: 60;
+
+  /* The bottom nav's height (without the safe area); floating things sit above it. */
+  --nav-h: 4rem;
+  --float-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+  }
 }
 
 /* Dark tokens: follow the OS unless data-theme="light", and always under data-theme="dark". */
@@ -80,6 +148,21 @@
     --ink-3: #64748b;
     --line: #1f2937;
     --viz-mark: #11a89a;
+    --accent: #0f766e;
+    --accent-strong: #115e59;
+    --accent-soft: rgb(20 184 166 / 0.16);
+    --accent-ink: #5eead4;
+    --on-accent: #ffffff;
+    --positive: #6ee7b7;
+    --positive-soft: rgb(16 185 129 / 0.16);
+    --negative: #fda4af;
+    --negative-soft: rgb(244 63 94 / 0.16);
+    --warning: #fcd34d;
+    --warning-soft: rgb(245 158 11 / 0.16);
+    --info: #93c5fd;
+    --info-soft: rgb(59 130 246 / 0.16);
+    --focus: #5eead4;
+    --scrim: rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
 }
@@ -93,6 +176,21 @@
   --ink-3: #64748b;
   --line: #1f2937;
   --viz-mark: #11a89a;
+  --accent: #0f766e;
+  --accent-strong: #115e59;
+  --accent-soft: rgb(20 184 166 / 0.16);
+  --accent-ink: #5eead4;
+  --on-accent: #ffffff;
+  --positive: #6ee7b7;
+  --positive-soft: rgb(16 185 129 / 0.16);
+  --negative: #fda4af;
+  --negative-soft: rgb(244 63 94 / 0.16);
+  --warning: #fcd34d;
+  --warning-soft: rgb(245 158 11 / 0.16);
+  --info: #93c5fd;
+  --info-soft: rgb(59 130 246 / 0.16);
+  --focus: #5eead4;
+  --scrim: rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
 
