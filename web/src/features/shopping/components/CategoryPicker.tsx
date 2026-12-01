@@ -1,41 +1,47 @@
-import type { ListItem } from '@/lib/db-types'
+import { useId } from 'react'
 import { cn } from '@/lib/cn'
-import { Sheet } from '@/components/ui/Sheet'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
 import { SHOPPING_CATEGORIES } from '../lib/categories'
 
 interface CategoryPickerProps {
-  item: ListItem
-  onPick: (category: string) => void
-  onClose: () => void
+  value: string
+  onChange: (category: string) => void
+  className?: string
 }
 
-/** One tap moves an item to another department; the list remembers it. */
-export function CategoryPicker({ item, onPick, onClose }: CategoryPickerProps) {
+/** The departments as a radio group of labelled tiles; arrow keys move between them. */
+export function CategoryPicker({ value, onChange, className }: CategoryPickerProps) {
+  const name = useId()
+  const legendId = `${name}-legend`
   return (
-    <Sheet open onClose={onClose} title={`לאיזו מחלקה שייך ${item.name}?`}>
+    <fieldset className={cn('space-y-1.5', className)} aria-labelledby={legendId}>
+      <legend id={legendId} className="text-sm font-medium text-ink-2">
+        מחלקה
+      </legend>
       <div className="grid grid-cols-2 gap-2">
         {SHOPPING_CATEGORIES.map((c) => (
-          <button
+          <label
             key={c.id}
-            type="button"
-            onClick={() => {
-              if (c.id !== item.category) onPick(c.id)
-              onClose()
-            }}
-            aria-pressed={c.id === item.category}
             className={cn(
-              'flex min-h-12 items-center gap-2 rounded-xl border px-3 text-start active:bg-surface-2',
-              c.id === item.category ? 'border-brand-600 bg-brand-50 dark:bg-brand-800/20' : 'border-line',
+              'flex min-h-12 cursor-pointer items-center gap-2.5 rounded-control border px-3 text-sm transition-colors duration-(--dur-fast) ease-out-soft select-none',
+              'border-line text-ink hover:bg-surface-2/60',
+              'has-checked:border-accent has-checked:bg-accent-soft has-checked:text-accent-ink',
+              'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
             )}
           >
-            <span aria-hidden className="text-lg">
-              {c.emoji}
-            </span>
-            <span className="text-sm">{c.label}</span>
-          </button>
+            <input
+              type="radio"
+              name={name}
+              value={c.id}
+              checked={value === c.id}
+              onChange={() => onChange(c.id)}
+              className="sr-only"
+            />
+            <EmojiIcon emoji={c.emoji} size={18} className="text-ink-2" />
+            <span className="min-w-0 flex-1">{c.label}</span>
+          </label>
         ))}
       </div>
-      <p className="mt-3 text-xs text-ink-3">בפעם הבאה שהפריט יתווסף, הוא יגיע ישר למחלקה שנבחרה, גם אצל השני.</p>
-    </Sheet>
+    </fieldset>
   )
 }

@@ -1,6 +1,5 @@
 import { Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { ConfirmButton } from '@/components/ui/ConfirmButton'
 
 interface SelectionBarProps {
   count: number
@@ -10,26 +9,39 @@ interface SelectionBarProps {
   onCancel: () => void
 }
 
-/** Sits above the bottom navigation while items are being selected. */
+/**
+ * Floats above the bottom navigation, in place of the add bar, while items are being selected.
+ * Deleting needs no confirmation: the toast that follows can bring the items back.
+ */
 export function SelectionBar({ count, total, onSelectAll, onDelete, onCancel }: SelectionBarProps) {
   return (
-    <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 px-4">
-      <div className="mx-auto flex max-w-lg items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-lg">
-        <Button variant="ghost" size="icon" onClick={onCancel} aria-label="ביטול הבחירה">
+    <div className="fixed inset-x-0 bottom-(--float-bottom) z-(--z-fab) px-4">
+      <div
+        role="toolbar"
+        aria-label="פריטים נבחרים"
+        className="mx-auto flex max-w-lg items-center gap-2 rounded-card border border-line bg-surface p-1.5 shadow-raised"
+      >
+        <Button variant="ghost" size="icon" className="size-11" onClick={onCancel} aria-label="ביטול הבחירה">
           <X size={20} />
         </Button>
-        <span className="flex-1 text-sm font-medium" aria-live="polite">
-          <span className="num">{count}</span> נבחרו
+        <span className="flex-1 text-sm font-medium text-ink" aria-live="polite">
+          {count === 0 ? (
+            'בוחרים פריטים'
+          ) : (
+            <>
+              נבחרו <span className="num">{count}</span>
+            </>
+          )}
         </span>
         {count < total && (
-          <Button variant="ghost" size="sm" onClick={onSelectAll}>
+          <Button variant="ghost" onClick={onSelectAll}>
             בחירת הכל
           </Button>
         )}
-        <ConfirmButton variant="secondary" size="sm" onConfirm={onDelete} confirmLabel={`למחוק ${count}?`}>
-          <Trash2 size={16} />
+        <Button variant="secondary" onClick={onDelete} disabled={count === 0}>
+          <Trash2 size={18} className="text-negative" />
           מחיקה
-        </ConfirmButton>
+        </Button>
       </div>
     </div>
   )

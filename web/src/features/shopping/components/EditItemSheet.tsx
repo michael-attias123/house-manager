@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Link2, Trash2 } from 'lucide-react'
 import type { ListItem } from '@/lib/db-types'
 import { Button } from '@/components/ui/Button'
-import { Field, Input, Select } from '@/components/ui/Field'
+import { Field, Input } from '@/components/ui/Field'
 import { Sheet } from '@/components/ui/Sheet'
-import { SHOPPING_CATEGORIES } from '../lib/categories'
 import type { ListItemPatch } from '../api'
+import { CategoryPicker } from './CategoryPicker'
 
 interface EditItemSheetProps {
   item: ListItem
   onClose: () => void
   onSave: (patch: ListItemPatch) => void
+  /** Deletes the item; the page shows a toast that can bring it back. */
   onDelete: () => void
 }
 
@@ -47,59 +48,66 @@ export function EditItemSheet({ item, onClose, onSave, onDelete }: EditItemSheet
           </Button>
           <Button
             variant="ghost"
-            className="text-rose-600"
+            className="text-negative enabled:hover:text-negative"
             onClick={() => {
               onDelete()
               onClose()
             }}
           >
-            <Trash2 size={18} />
+            <Trash2 size={18} aria-hidden />
             מחיקה
           </Button>
         </div>
       }
     >
-      <div className="space-y-4">
-        <Field label="שם">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+      >
+        <Field label="שם">
+          {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+        </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="כמות">
             {(id) => (
-              <Input id={id} inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+              <Input
+                id={id}
+                inputMode="decimal"
+                className="num text-start"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+              />
             )}
           </Field>
           <Field label="יחידה">
             {(id) => (
-              <Input id={id} placeholder='ק"ג, חבילה...' value={unit} onChange={(e) => setUnit(e.target.value)} />
+              <Input id={id} placeholder='ק"ג, חבילה' value={unit} onChange={(e) => setUnit(e.target.value)} />
             )}
           </Field>
         </div>
-        <Field label="מחלקה">
-          {(id) => (
-            <Select id={id} value={category} onChange={(e) => setCategory(e.target.value)}>
-              {SHOPPING_CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.emoji} {c.label}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
+        <CategoryPicker value={category} onChange={setCategory} />
         <Field label="הערה">
           {(id) => (
-            <Input id={id} placeholder="מותג, גודל..." value={note} onChange={(e) => setNote(e.target.value)} />
+            <Input id={id} placeholder="מותג, גודל" value={note} onChange={(e) => setNote(e.target.value)} />
           )}
         </Field>
         {barcode && (
-          <div className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-sm">
-            <span>
+          <div className="flex items-center gap-3 rounded-control bg-surface-2 py-1 ps-3 pe-1 text-sm">
+            <Link2 size={16} className="shrink-0 text-ink-2" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-ink">
               מקושר למוצר <span className="num">{barcode}</span>
             </span>
             <Button variant="ghost" size="sm" onClick={() => setBarcode(null)}>
-              ביטול קישור
+              ביטול הקישור
             </Button>
           </div>
         )}
-      </div>
+        {/* Enter in a field saves. */}
+        <button type="submit" hidden />
+      </form>
     </Sheet>
   )
 }

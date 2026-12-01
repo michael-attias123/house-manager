@@ -1,11 +1,16 @@
-import { useMemo, useState } from 'react'
-import { ChevronDown, Link2, Trophy } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
+import { ChevronDown, CircleCheck, Link2, ShoppingBasket, Store as StoreIcon } from 'lucide-react'
 import type { ListItem, MatchCandidate, Store } from '@/lib/db-types'
 import { formatILS } from '@/lib/money'
 import { cn } from '@/lib/cn'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState, ErrorBox, Loading } from '@/components/ui/Feedback'
+import { ListGroup, ListRow } from '@/components/ui/ListGroup'
+import { Notice } from '@/components/ui/Notice'
+import { Nums } from '@/components/ui/Nums'
+import { focusRingInset } from '@/components/ui/tones'
 import { useDefaultList, useListItems } from '@/features/shopping/hooks'
 import { ProductPickerSheet } from './components/ProductPickerSheet'
 import { useChains, useLastIngest, useLinkItem, useMatchCandidates, useStores } from './hooks'
@@ -47,7 +52,7 @@ export function PricesPage() {
 
   if ((stores.data ?? []).length === 0) {
     return (
-      <EmptyState icon="🏪" title="עוד אין נתוני מחירים">
+      <EmptyState icon={StoreIcon} title="עוד אין נתוני מחירים">
         המחירים נטענים פעם ביום מקובצי שקיפות המחירים של הרשתות (GitHub Actions). אחרי ההרצה הראשונה
         הסניפים בבאר שבע יופיעו כאן. ההוראות ב-docs/setup.md.
       </EmptyState>
@@ -55,7 +60,7 @@ export function PricesPage() {
   }
   if (open.length === 0) {
     return (
-      <EmptyState icon="🧺" title="הרשימה ריקה">
+      <EmptyState icon={ShoppingBasket} title="הרשימה ריקה">
         מוסיפים פריטים לרשימת הקניות, ופה רואים איפה הסל הכי זול.
       </EmptyState>
     )
@@ -63,79 +68,87 @@ export function PricesPage() {
 
   const best = comparison.chains[0]
   const total = comparison.compared.length
+  const updated = lastIngest.data?.finished_at
+    ? new Date(lastIngest.data.finished_at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+    : null
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-4">
       {candidates.isPending ? (
         <Loading />
       ) : candidates.error ? (
         <ErrorBox error={candidates.error} />
       ) : best ? (
-        <Card className="space-y-1 bg-brand-50 dark:bg-brand-800/20">
-          <p className="flex items-center gap-2 text-sm text-brand-800 dark:text-brand-100">
-            <Trophy size={16} />
-            הכי משתלם עכשיו
+        <Card className="space-y-1">
+          <p className="text-ink">
+            הסל הכי זול עכשיו ב
+            <span className="font-semibold">{chainName.get(best.chainId) ?? best.chainId}</span>,{' '}
+            {best.best.store.name}:{' '}
+            <span className="num font-semibold">{formatILS(best.best.total)}</span>
           </p>
-          <p className="text-lg font-semibold">
-            {chainName.get(best.chainId) ?? best.chainId} · {best.best.store.name}
-          </p>
-          <p className="text-sm text-ink-2">
-            הסל: <span className="num font-semibold">{formatILS(best.best.total)}</span>
-            {comparison.maxSavings > 0 && (
-              <>
-                {' '}
-                · חיסכון של עד <span className="num font-semibold">{formatILS(comparison.maxSavings)}</span>
-              </>
-            )}
-          </p>
+          {comparison.maxSavings > 0 && (
+            <p className="text-sm text-ink-2">
+              חיסכון של עד <span className="num font-medium text-positive">{formatILS(comparison.maxSavings)}</span>{' '}
+              לעומת הרשת היקרה ביותר.
+            </p>
+          )}
         </Card>
       ) : null}
 
-      <ul className="space-y-2">
-        {comparison.chains.map((chain, index) => (
-          <ChainRow
-            key={chain.chainId}
-            chain={chain}
-            rank={index + 1}
-            name={chainName.get(chain.chainId) ?? chain.chainId}
-            itemCount={total}
-            expanded={expanded === chain.chainId}
-            onToggle={() => setExpanded(expanded === chain.chainId ? null : chain.chainId)}
-          />
-        ))}
-      </ul>
-
-      {comparison.notFound.length > 0 && (
-        <p className="text-sm text-ink-2">
-          לא נמצאו באף סניף, ולכן לא בסכום: {comparison.notFound.map((i) => i.name).join(', ')}
-        </p>
+      {comparison.chains.length > 0 && (
+        <ListGroup title="לפי רשת" count={comparison.chains.length}>
+          {comparison.chains.map((chain, index) => (
+            <ChainRow
+              key={chain.chainId}
+              chain={chain}
+              cheapest={index === 0}
+              name={chainName.get(chain.chainId) ?? chain.chainId}
+              itemCount={total}
+              expanded={expanded === chain.chainId}
+              onToggle={() => setExpanded(expanded === chain.chainId ? null : chain.chainId)}
+            />
+          ))}
+        </ListGroup>
       )}
 
-      <Card className="space-y-2">
-        <h2 className="font-semibold">מה הושווה</h2>
-        <p className="text-sm text-ink-2">
-          בכל סניף נבחר המוצר הזול מאותו סוג וגודל. פריט שמקושר למוצר מסוים מושווה בדיוק לפיו.
-        </p>
-        <ul className="divide-y divide-line">
-          {resolutions.map((r) => (
-            <li key={r.item.id} className="flex items-center gap-2 py-2">
-              <span className="min-w-0 flex-1">
-                <span className="block">{r.item.name}</span>
-                <span className="block truncate text-xs text-ink-3">{describe(r, best?.best.store)}</span>
-              </span>
-              <Button variant={r.item.barcode ? 'ghost' : 'secondary'} size="sm" onClick={() => setPicking(r)}>
-                <Link2 size={14} />
+      {comparison.notFound.length > 0 && (
+        <Notice title="לא נמצאו באף סניף, ולכן לא בסכום">
+          {comparison.notFound.map((i) => i.name).join(', ')}
+        </Notice>
+      )}
+
+      <ListGroup
+        title="מה הושווה"
+        count={resolutions.length}
+        footer="בכל סניף נבחר המוצר הזול מאותו סוג וגודל. פריט שמקושר למוצר מסוים מושווה בדיוק לפיו."
+      >
+        {resolutions.map((r) => (
+          <ListRow
+            key={r.item.id}
+            title={r.item.name}
+            meta={describe(r, best?.best.store)}
+            trailingControl={
+              <Button
+                variant={r.item.barcode ? 'ghost' : 'secondary'}
+                size="sm"
+                onClick={() => setPicking(r)}
+                aria-label={`${r.item.barcode ? 'המוצר המקושר' : 'בחירת מוצר'} ל${r.item.name}`}
+              >
+                <Link2 size={14} aria-hidden />
                 {r.item.barcode ? 'מקושר' : 'לא נכון?'}
               </Button>
-            </li>
-          ))}
-        </ul>
-      </Card>
+            }
+          />
+        ))}
+      </ListGroup>
 
-      <p className="text-center text-xs text-ink-3">
+      <p className="text-center text-xs text-ink-2">
         מחירי מדף, בלי מבצעים
-        {lastIngest.data?.finished_at && (
-          <> · עודכנו {new Date(lastIngest.data.finished_at).toLocaleString('he-IL')}</>
+        {updated && (
+          <>
+            {' '}
+            · עודכנו <Nums text={updated} />
+          </>
         )}
       </p>
 
@@ -152,7 +165,7 @@ export function PricesPage() {
   )
 }
 
-/** "12 יח' · הזול מסוגו (ביצים אריזון 12 גדול)" */
+/** "12 יח' · הזול מסוגו: ביצים אריזון 12 גדול" */
 function describe(r: ItemResolution, store: Store | undefined): string {
   if (r.byStore.size === 0) return 'לא נמצא באף סניף'
   const sample = (store && r.byStore.get(store.id)) ?? r.byStore.values().next().value!
@@ -161,67 +174,106 @@ function describe(r: ItemResolution, store: Store | undefined): string {
   return [size, `${how}: ${sample.productName}`].filter(Boolean).join(' · ')
 }
 
+/**
+ * A chain's basket as a row of the comparison; it opens in place to show the
+ * lines and the other branches. Built like ListRow, with aria-expanded.
+ */
 function ChainRow({
   chain,
-  rank,
+  cheapest,
   name,
   itemCount,
   expanded,
   onToggle,
 }: {
   chain: ChainBasket
-  rank: number
+  cheapest: boolean
   name: string
   itemCount: number
   expanded: boolean
   onToggle: () => void
 }) {
   const { best, branches } = chain
+  const panelId = useId()
   return (
-    <li className="rounded-2xl border border-line bg-surface">
-      <button type="button" onClick={onToggle} className="flex w-full items-center gap-3 p-3 text-start">
-        <span
-          className={cn(
-            'num flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
-            rank === 1 ? 'bg-brand-700 text-white' : 'bg-surface-2 text-ink-2',
-          )}
-        >
-          {rank}
-        </span>
+    <li>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className={cn(
+          'flex min-h-14 w-full items-center gap-3 py-2.5 ps-4 pe-3 text-start',
+          'transition-colors duration-(--dur-fast) hover:bg-surface-2/60 active:bg-surface-2',
+          focusRingInset,
+        )}
+      >
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{name}</span>
-          <span className="block truncate text-xs text-ink-3">
+          <span className="flex items-center gap-2">
+            <span className="truncate font-medium text-ink">{name}</span>
+            {cheapest && (
+              <Badge tone="positive" icon={CircleCheck}>
+                הכי זול
+              </Badge>
+            )}
+          </span>{' '}
+          <span className="block truncate text-sm text-ink-2">
             {best.store.name}
-            {branches.length > 1 && ` · ועוד ${branches.length - 1} סניפים`}
+            {branches.length > 1 && (
+              <>
+                {' '}
+                ·{' '}
+                {branches.length === 2 ? (
+                  'ועוד סניף אחד'
+                ) : (
+                  <>
+                    ועוד <span className="num">{branches.length - 1}</span> סניפים
+                  </>
+                )}
+              </>
+            )}
           </span>
           {best.found < itemCount && (
-            <span className="block text-xs text-ink-3">
-              נמצאו <span className="num">{best.found}</span> מתוך <span className="num">{itemCount}</span>
+            <>
+              {' '}
+              <span className="block text-sm text-ink-2">
+                נמצאו <span className="num">{best.found}</span> מתוך{' '}
+                <span className="num">{itemCount}</span>
+              </span>
+            </>
+          )}
+        </span>{' '}
+        <span className="shrink-0 text-end">
+          <span className="num block font-semibold text-ink">{formatILS(best.total)}</span>
+          {chain.extra > 0 && (
+            <span className="block text-sm text-ink-2">
+              עוד <span className="num">{formatILS(chain.extra)}</span>
             </span>
           )}
         </span>
-        <span className="text-end">
-          <span className="num block font-semibold">{formatILS(best.total)}</span>
-          <span className={cn('block text-xs', chain.extra > 0 ? 'num text-rose-600' : 'text-emerald-600')}>
-            {chain.extra > 0 ? `+${formatILS(chain.extra)}` : 'הזול ביותר'}
-          </span>
-        </span>
-        <ChevronDown size={18} className={cn('text-ink-3 transition-transform', expanded && 'rotate-180')} />
+        <ChevronDown
+          size={18}
+          aria-hidden
+          className={cn(
+            'shrink-0 text-ink-3 transition-transform duration-(--dur-base) ease-out-soft',
+            expanded && 'rotate-180',
+          )}
+        />
       </button>
       {expanded && (
-        <div className="space-y-3 border-t border-line p-3 text-sm">
-          <ul className="space-y-1.5">
+        <div id={panelId} className="space-y-3 border-t border-line bg-surface-2/50 px-4 py-3 text-sm">
+          <ul className="space-y-2">
             {best.lines.map((line) => (
               <Line key={line.item.id} line={line} />
             ))}
           </ul>
-          <p className="flex justify-between border-t border-line pt-2 font-medium">
+          <p className="flex justify-between gap-2 border-t border-line pt-2 font-medium text-ink">
             <span>סה"כ ב{best.store.name}</span>
             <span className="num">{formatILS(best.total)}</span>
           </p>
           {branches.length > 1 && (
             <div className="space-y-1">
-              <p className="text-xs font-medium text-ink-2">סניפים נוספים</p>
+              <h3 className="text-sm font-medium text-ink-2">סניפים נוספים</h3>
               <ul className="space-y-1 text-ink-2">
                 {branches.slice(1).map((b) => (
                   <li key={b.store.id} className="flex gap-2">
@@ -242,7 +294,7 @@ function Line({ line }: { line: BasketLine }) {
   const { match, item } = line
   if (!match) {
     return (
-      <li className="flex gap-2 text-ink-3">
+      <li className="flex gap-2 text-ink-2">
         <span className="min-w-0 flex-1">
           <span className="block truncate">{item.name}</span>
           <span className="block text-xs">לא נמכר כאן, לפי המחיר החציוני בסניפים האחרים</span>
@@ -254,11 +306,11 @@ function Line({ line }: { line: BasketLine }) {
   // Numbers isolated one by one: the text around them stays right-to-left.
   const detail = match.weighted ? (
     <>
-      <span className="num">{match.multiplier}</span> ק"ג × {formatILS(match.price)}
+      <span className="num">{match.multiplier}</span> ק"ג × <span className="num">{formatILS(match.price)}</span>
     </>
   ) : match.multiplier !== 1 ? (
     <>
-      <span className="num">{match.multiplier}</span> × {formatILS(match.price)}
+      <span className="num">{match.multiplier}</span> × <span className="num">{formatILS(match.price)}</span>
     </>
   ) : (
     formatPack(match.pack)
@@ -266,11 +318,11 @@ function Line({ line }: { line: BasketLine }) {
   return (
     <li className="flex gap-2">
       <span className="min-w-0 flex-1">
-        <span className="block truncate">
+        <span className="block truncate text-ink">
           {match.kind === 'similar' && '≈ '}
           {match.productName}
         </span>
-        <span className="block text-xs text-ink-3">
+        <span className="block text-xs text-ink-2">
           {item.name}
           {detail && <> · {detail}</>}
         </span>
