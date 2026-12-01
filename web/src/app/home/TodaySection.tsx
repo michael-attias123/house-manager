@@ -11,7 +11,7 @@ import { IconTile } from '@/components/ui/IconTile'
 import { ListGroup, ListRow } from '@/components/ui/ListGroup'
 import { useToast } from '@/components/ui/Toast'
 import { useBillPayments, useBills, usePayBill } from '@/features/bills/hooks'
-import { useChores, useCompleteChore } from '@/features/chores/hooks'
+import { useChores, useCompleteChoreWithUndo } from '@/features/chores/hooks'
 import { recurrenceLabel } from '@/features/chores/lib/chores'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import { useDeferredCommits } from './deferredCommits'
@@ -19,8 +19,9 @@ import { todayItems, type TodayItem } from './today'
 
 /**
  * Home: the bills and chores due today (or overdue), each ticked in place.
- * A tick waits a few seconds before it is written, so "בטל" in the toast
- * really takes it back.
+ * A bill's tick waits a few seconds before it is written, so "בטל" in the
+ * toast really takes it back; a chore uses the chores feature's own undo
+ * (it removes the completion again).
  */
 export function TodaySection() {
   const { user, memberById } = useHousehold()
@@ -28,7 +29,7 @@ export function TodaySection() {
   const payments = useBillPayments()
   const chores = useChores()
   const payBill = usePayBill()
-  const completeChore = useCompleteChore()
+  const completeChore = useCompleteChoreWithUndo()
   const { toast, dismiss } = useToast()
   const { pending, schedule, cancel } = useDeferredCommits()
   // The undo toast of each waiting tick, closed when the tick is taken back in the row.
@@ -40,24 +41,17 @@ export function TodaySection() {
   const items = todayItems(bills.data ?? [], payments.data ?? [], chores.data ?? [], today)
 
   function markDone(item: TodayItem) {
-    const failed = () => toast('לא נשמר. אפשר לנסות שוב', { tone: 'negative' })
-    let message: string
-    if (item.kind === 'bill') {
-      const { bill, amount } = item
-      if (amount == null) return
-      message = `שולם: ${bill.name}`
-      schedule(item.key, () =>
-        payBill.mutate(
-          { billId: bill.id, amount, paidBy: bill.paid_by_default ?? user.id, paidOn: todayISO() },
-          { onError: failed },
-        ),
-      )
-    } else {
-      const { chore } = item
-      message = `בוצע: ${chore.title}`
-      schedule(item.key, () => completeChore.mutate({ chore }, { onError: failed }))
-    }
-    const id = toast(message, {
+    if (item.kind === 'chore') return completeChore(item.chore)
+    const { bill, amount } = item
+    if (amount == null) return
+    const failed = () => toast('התשלום לא נשמר. אפשר לנסות שוב.', { tone: 'negative' })
+    schedule(item.key, () =>
+      payBill.mutate(
+        { billId: bill.id, amount, paidBy: bill.paid_by_default ?? user.id, paidOn: todayISO() },
+        { onError: failed },
+      ),
+    )
+    const id = toast(`שולם: ${bill.name}`, {
       tone: 'positive',
       action: { label: 'בטל', onClick: () => cancel(item.key) },
     })
