@@ -25,7 +25,8 @@ describe('feature registry', () => {
     expect(sections.map((s) => s.id)).toEqual(['expenses', 'today', 'shopping', 'insights', 'going-out'])
     expect(sections[1].Widget).toBe(Today)
     // Bills and chores are in "today", not cards of their own.
-    expect(dashboardWidgets().map((w) => w.id)).toEqual(expect.arrayContaining(['bills', 'chores']))
+    expect(dashboardWidgets().map((w) => w.id)).not.toContain('bills')
+    expect(dashboardWidgets().map((w) => w.id)).not.toContain('chores')
   })
 
   it('keeps the admin screen out of the navigation (reached from Settings)', () => {
