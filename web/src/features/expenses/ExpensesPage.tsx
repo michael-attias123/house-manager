@@ -73,7 +73,7 @@ export function ExpensesPage() {
   const filterLabel = category ? getExpenseCategory(category).label : null
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-4">
       <BalanceCard onSettle={(t) => setSettling(t)} />
 
       <Card as="section" aria-label="סיכום החודש" className="py-3">

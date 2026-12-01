@@ -127,6 +127,8 @@
   /* The bottom nav's height (without the safe area); floating things sit above it. */
   --nav-h: 4rem;
   --float-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 1rem);
+  /* Toasts sit above a pinned bar or Fab, never on top of it. */
+  --toast-bottom: calc(var(--float-bottom) + 4.25rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

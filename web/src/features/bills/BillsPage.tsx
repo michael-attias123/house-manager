@@ -58,7 +58,7 @@ export function BillsPage() {
   )
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-4">
       {list.length > 0 && (
         <Card as="section" aria-label="עלות חודשית" className="py-3">
           <dl className="grid grid-cols-2">

@@ -49,7 +49,7 @@ export function ChoresPage() {
   const hasChores = (chores.data?.length ?? 0) > 0
 
   return (
-    <div className="space-y-3 pb-24">
+    <div className="space-y-3">
       <div className="flex items-center gap-3">
         <Segmented
           role="radiogroup"
