@@ -69,6 +69,43 @@ export function choreBucket(chore: Pick<Chore, 'next_due'>, today: ISODate): Cho
   return 'later'
 }
 
+/** The badge tone for a chore's due day: overdue stands out, today is the accent. */
+export function bucketTone(bucket: ChoreBucket): 'negative' | 'accent' | 'neutral' {
+  if (bucket === 'overdue') return 'negative'
+  if (bucket === 'today') return 'accent'
+  return 'neutral'
+}
+
+export const BUCKET_TITLES: Record<ChoreBucket, string> = {
+  overdue: 'באיחור',
+  today: 'היום',
+  week: 'השבוע',
+  later: 'בהמשך',
+}
+
+const BUCKET_ORDER: ChoreBucket[] = ['overdue', 'today', 'week', 'later']
+
+/** Chores in due order, grouped by bucket; empty buckets are left out. */
+export function groupByBucket<T extends Pick<Chore, 'next_due'>>(
+  chores: T[],
+  today: ISODate,
+): { bucket: ChoreBucket; chores: T[] }[] {
+  const groups = new Map<ChoreBucket, T[]>()
+  for (const chore of [...chores].sort((a, b) => a.next_due.localeCompare(b.next_due))) {
+    const bucket = choreBucket(chore, today)
+    groups.set(bucket, [...(groups.get(bucket) ?? []), chore])
+  }
+  return BUCKET_ORDER.filter((b) => groups.has(b)).map((bucket) => ({
+    bucket,
+    chores: groups.get(bucket) ?? [],
+  }))
+}
+
+/** The fields a completion changes, as they were before it: what undo writes back. */
+export function stateBeforeCompletion(chore: Chore): ChoreUpdate {
+  return { next_due: chore.next_due, active: chore.active, assignee_id: chore.assignee_id }
+}
+
 export function isDueBy(chore: Pick<Chore, 'next_due'>, date: ISODate): boolean {
   return chore.next_due <= date
 }

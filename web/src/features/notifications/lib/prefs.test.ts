@@ -1,4 +1,4 @@
-import { PREF_KEYS, prefKeysFor, prefsOrDefault } from './prefs'
+import { PREF_KEYS, PREF_TITLES, prefKeysFor, prefsOrDefault } from './prefs'
 
 describe('notification prefs', () => {
   it('starts with everything off', () => {
@@ -23,5 +23,9 @@ describe('notification prefs', () => {
   it('offers the admin kind to admins only', () => {
     expect(prefKeysFor(false)).toEqual(['bills', 'chores', 'partner', 'weekly', 'going_out'])
     expect(prefKeysFor(true)).toEqual(['bills', 'chores', 'partner', 'weekly', 'going_out', 'admin'])
+  })
+
+  it('titles are gender-neutral (no slash forms)', () => {
+    for (const key of PREF_KEYS) expect(PREF_TITLES[key]).not.toMatch(/\//)
   })
 })

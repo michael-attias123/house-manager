@@ -1,25 +1,34 @@
 import { useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Sparkles } from 'lucide-react'
 import type { Chore } from '@/lib/db-types'
 import { monthKey, todayISO } from '@/lib/dates'
-import { Card } from '@/components/ui/Card'
+import { iconFor } from '@/lib/icons'
+import { Button } from '@/components/ui/Button'
+import { Chip } from '@/components/ui/Chip'
 import { EmptyState, ErrorBox, Loading } from '@/components/ui/Feedback'
 import { Fab } from '@/components/ui/Fab'
+import { ListGroup, ListRow } from '@/components/ui/ListGroup'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
 import { Segmented } from '@/components/ui/Segmented'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import { ChoreRow } from './components/ChoreRow'
 import { ChoreSheet } from './components/ChoreSheet'
-import { useChoreCompletions, useChores, useCompleteChore } from './hooks'
-import { completionCounts, isDueBy, weekEnd } from './lib/chores'
+import { useChoreCompletions, useChores, useCompleteChoreWithUndo } from './hooks'
+import { BUCKET_TITLES, completionCounts, groupByBucket, isDueBy, weekEnd } from './lib/chores'
 
 type View = 'today' | 'week' | 'all'
+
+const VIEW_EMPTY: Record<View, string> = {
+  today: 'אין מטלות פתוחות להיום.',
+  week: 'אין מטלות פתוחות השבוע.',
+  all: 'אין מטלות פתוחות.',
+}
 
 export function ChoresPage() {
   const { members, user } = useHousehold()
   const chores = useChores()
   const completions = useChoreCompletions()
-  const complete = useCompleteChore()
+  const complete = useCompleteChoreWithUndo()
   const [view, setView] = useState<View>('today')
   const [mineOnly, setMineOnly] = useState(false)
   const [editing, setEditing] = useState<Chore | 'new' | null>(null)
@@ -37,67 +46,92 @@ export function ChoresPage() {
 
   if (chores.isPending) return <Loading />
 
+  const hasChores = (chores.data?.length ?? 0) > 0
+
   return (
-    <div className="space-y-4 pb-24">
-      <Segmented
-        value={view}
-        onChange={setView}
-        options={[
-          { value: 'today', label: 'היום' },
-          { value: 'week', label: 'השבוע' },
-          { value: 'all', label: 'הכל' },
-        ]}
-      />
-      <label className="flex items-center gap-2 px-1 text-sm text-ink-2">
-        <input
-          type="checkbox"
-          className="h-4 w-4 accent-brand-700"
-          checked={mineOnly}
-          onChange={(e) => setMineOnly(e.target.checked)}
+    <div className="space-y-3 pb-24">
+      <div className="flex items-center gap-3">
+        <Segmented
+          role="radiogroup"
+          aria-label="תקופה"
+          className="flex-1"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'today', label: 'היום' },
+            { value: 'week', label: 'השבוע' },
+            { value: 'all', label: 'הכל' },
+          ]}
         />
-        רק שלי
-      </label>
+        <Chip selected={mineOnly} onClick={() => setMineOnly((v) => !v)}>
+          רק שלי
+        </Chip>
+      </div>
       {chores.error && <ErrorBox error={chores.error} />}
 
       {visible.length === 0 ? (
-        <EmptyState icon={chores.data?.length ? '✨' : '🧹'} title={chores.data?.length ? 'הכל בוצע!' : 'עוד אין מטלות'}>
-          {chores.data?.length
-            ? 'אין מטלות פתוחות לתקופה הזו.'
-            : 'מוסיפים מטלות חוזרות, ובוחרים תורנות או אחריות קבועה.'}
-        </EmptyState>
+        hasChores ? (
+          <EmptyState icon={Sparkles} title="הכל בוצע">
+            {VIEW_EMPTY[view]}
+          </EmptyState>
+        ) : (
+          <EmptyState
+            icon={iconFor('🧹') ?? Sparkles}
+            title="עוד אין מטלות"
+            action={
+              <Button onClick={() => setEditing('new')}>
+                <Plus size={18} aria-hidden />
+                הוספת מטלה
+              </Button>
+            }
+          >
+            מוסיפים מטלות חוזרות, ובוחרים תורנות או אחריות קבועה.
+          </EmptyState>
+        )
       ) : (
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-          {visible.map((chore) => (
-            <ChoreRow
-              key={chore.id}
-              chore={chore}
-              onComplete={() => complete.mutate({ chore })}
-              onOpen={() => setEditing(chore)}
-            />
-          ))}
-        </ul>
+        groupByBucket(visible, today).map(({ bucket, chores: group }) => (
+          <ListGroup key={bucket} title={BUCKET_TITLES[bucket]} count={group.length}>
+            {group.map((chore) => (
+              <ChoreRow
+                key={chore.id}
+                chore={chore}
+                onComplete={() => complete(chore)}
+                onOpen={() => setEditing(chore)}
+              />
+            ))}
+          </ListGroup>
+        ))
       )}
 
       {members.length > 1 && (
-        <Card className="space-y-2">
-          <h2 className="text-sm font-semibold text-ink-2">החודש ביצעתם</h2>
-          <ul className="flex gap-4">
-            {members.map((m) => (
-              <li key={m.user_id} className="flex items-center gap-2">
-                <MemberAvatar member={m} size="sm" />
-                <span>{m.display_name}</span>
-                <span className="num font-semibold">{counts[m.user_id] ?? 0}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <ListGroup title="בוצעו החודש">
+          {members.map((m) => (
+            <ListRow
+              key={m.user_id}
+              leading={
+                <span aria-hidden className="flex">
+                  <MemberAvatar member={m} />
+                </span>
+              }
+              title={m.display_name}
+              trailing={
+                <span className="text-sm text-ink-2">
+                  <span className="num font-semibold text-ink">{counts[m.user_id] ?? 0}</span>{' '}
+                  {(counts[m.user_id] ?? 0) === 1 ? 'מטלה' : 'מטלות'}
+                </span>
+              }
+            />
+          ))}
+        </ListGroup>
       )}
 
       <Fab onClick={() => setEditing('new')}>
-        <Plus size={20} />
+        <Plus size={20} aria-hidden />
         מטלה
       </Fab>
-      {editing && <ChoreSheet chore={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <ChoreSheet chore={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
+      )}
     </div>
   )
 }

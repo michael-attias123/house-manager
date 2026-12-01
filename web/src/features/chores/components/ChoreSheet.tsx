@@ -1,15 +1,18 @@
-import { useState } from 'react'
-import { Archive } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import type { Chore, ChoreRecurrence } from '@/lib/db-types'
 import { todayISO, WEEKDAY_LABELS } from '@/lib/dates'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
 import { Field, Input, Select } from '@/components/ui/Field'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
 import { ErrorBox } from '@/components/ui/Feedback'
+import { IconPicker } from '@/components/ui/IconPicker'
 import { Segmented } from '@/components/ui/Segmented'
 import { Sheet } from '@/components/ui/Sheet'
 import { useHousehold } from '@/features/household/HouseholdProvider'
-import { useArchiveChore, useSaveChore } from '../hooks'
+import { ICON_CHOICES } from '@/lib/icons'
+import { useArchiveChoreWithUndo, useSaveChore } from '../hooks'
 import { CHORE_PRESETS, type ChorePreset } from '../lib/chores'
 
 const RECURRENCES: { value: ChoreRecurrence; label: string }[] = [
@@ -23,7 +26,9 @@ const RECURRENCES: { value: ChoreRecurrence; label: string }[] = [
 export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => void }) {
   const { household, members, user } = useHousehold()
   const save = useSaveChore()
-  const archive = useArchiveChore()
+  const archive = useArchiveChoreWithUndo()
+  const iconLabelId = useId()
+  const assignmentLabelId = useId()
   const [title, setTitle] = useState(chore?.title ?? '')
   const [emoji, setEmoji] = useState(chore?.emoji ?? '✅')
   const [recurrence, setRecurrence] = useState<ChoreRecurrence>(chore?.recurrence ?? 'weekly')
@@ -72,19 +77,20 @@ export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => v
       title={chore ? 'עריכת מטלה' : 'מטלה חדשה'}
       footer={
         <div className="flex gap-2">
-          <Button className="flex-1" onClick={submit} disabled={save.isPending}>
+          <Button className="flex-1" onClick={submit} loading={save.isPending}>
             שמירה
           </Button>
           {chore && (
             <Button
               variant="ghost"
-              aria-label="מחיקה"
-              onClick={async () => {
-                await archive.mutateAsync(chore.id)
+              onClick={() => {
+                // The undo toast takes over from here; a failure shows its own toast.
+                archive(chore).catch(() => undefined)
                 onClose()
               }}
             >
-              <Archive size={18} />
+              <Trash2 size={18} aria-hidden />
+              מחיקה
             </Button>
           )}
         </div>
@@ -95,18 +101,25 @@ export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => v
           <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
             {CHORE_PRESETS.map((p) => (
               <Chip key={p.title} selected={title === p.title} onClick={() => applyPreset(p)}>
-                {p.emoji} {p.title}
+                <EmojiIcon emoji={p.emoji} size={16} />
+                {p.title}
               </Chip>
             ))}
           </div>
         )}
-        <div className="grid grid-cols-[4rem_1fr] gap-3">
-          <Field label="אייקון">
-            {(id) => <Input id={id} className="text-center text-xl" value={emoji} onChange={(e) => setEmoji(e.target.value)} />}
-          </Field>
-          <Field label="מה צריך לעשות?">
-            {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
-          </Field>
+        <Field label="מה צריך לעשות?">
+          {(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} />}
+        </Field>
+        <div className="space-y-1.5">
+          <span id={iconLabelId} className="block text-sm font-medium text-ink-2">
+            אייקון
+          </span>
+          <IconPicker
+            choices={ICON_CHOICES.chores}
+            value={emoji}
+            onChange={setEmoji}
+            aria-labelledby={iconLabelId}
+          />
         </div>
         <Field label="כל כמה זמן?">
           {(id) => (
@@ -120,7 +133,7 @@ export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => v
           )}
         </Field>
         {recurrence === 'weekly' && (
-          <div className="flex justify-between gap-1">
+          <div role="group" aria-label="ימים בשבוע" className="flex justify-between gap-1">
             {WEEKDAY_LABELS.map((label, day) => (
               <Chip
                 key={day}
@@ -143,8 +156,12 @@ export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => v
           </Field>
         )}
         <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">מי אחראי/ת?</span>
+          <span id={assignmentLabelId} className="block text-sm font-medium text-ink-2">
+            באחריות מי?
+          </span>
           <Segmented
+            role="radiogroup"
+            aria-labelledby={assignmentLabelId}
             value={assignment}
             onChange={setAssignment}
             options={[
@@ -155,7 +172,7 @@ export function ChoreSheet({ chore, onClose }: { chore?: Chore; onClose: () => v
           />
         </div>
         {assignment !== 'anyone' && (
-          <Field label={assignment === 'rotate' ? 'התור הבא של' : 'אחראי/ת'}>
+          <Field label={assignment === 'rotate' ? 'התור הבא' : 'באחריות'}>
             {(id) => (
               <Select id={id} value={assignee} onChange={(e) => setAssignee(e.target.value)}>
                 {members.map((m) => (

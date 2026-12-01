@@ -1,8 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Bell, BellOff, Send } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Card, CardTitle } from '@/components/ui/Card'
 import { ErrorBox, Spinner } from '@/components/ui/Feedback'
+import { ListGroup } from '@/components/ui/ListGroup'
+import { Notice } from '@/components/ui/Notice'
+import { SectionHeader } from '@/components/ui/SectionHeader'
+import { Switch } from '@/components/ui/Switch'
+import { useToast } from '@/components/ui/Toast'
 import { useIsAdmin } from '@/features/admin/hooks'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import {
@@ -42,27 +46,22 @@ const DESCRIPTIONS: Record<PrefKey, ReactNode> = {
 
 /** Settings section: turning push on for this device, and choosing what to get. */
 export default function NotificationsCard() {
+  const headingId = useId()
   return (
-    <Card className="space-y-3">
-      <div className="space-y-1">
-        <CardTitle>התראות</CardTitle>
-        <p className="text-sm text-ink-2">
-          תזכורות לחשבונות ולמטלות, ומה שנרשם בבית, גם בלי לפתוח את האפליקציה.
-        </p>
-      </div>
-      {DEMO ? <DemoContent /> : <DeviceContent />}
-    </Card>
+    <section aria-labelledby={headingId}>
+      <SectionHeader title="התראות" headingId={headingId} />
+      <p className="px-1 pb-3 text-sm text-pretty text-ink-2">
+        תזכורות לחשבונות ולמטלות, ומה שנרשם בבית, גם בלי לפתוח את האפליקציה.
+      </p>
+      <div className="space-y-3">{DEMO ? <DemoContent /> : <DeviceContent />}</div>
+    </section>
   )
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl bg-surface-2 p-3 text-sm text-ink-2">{children}</p>
 }
 
 function DemoContent() {
   return (
     <>
-      <Note>התראות לא זמינות בדמו. הבחירה כאן נשמרת רק בדפדפן הזה.</Note>
+      <Notice>התראות לא זמינות בדמו. הבחירה כאן נשמרת רק בדפדפן הזה.</Notice>
       <Preferences />
     </>
   )
@@ -75,20 +74,20 @@ function DeviceContent() {
   const enable = useEnablePush()
   const disable = useDisablePush()
 
-  if (support === 'unsupported') return <Note>הטלפון או הדפדפן הזה לא תומכים בהתראות.</Note>
+  if (support === 'unsupported') return <Notice>הטלפון או הדפדפן הזה לא תומכים בהתראות.</Notice>
   if (support === 'ios-needs-install') {
     return (
-      <Note>
+      <Notice>
         באייפון התראות עובדות רק מהאייקון במסך הבית: פותחים את האתר בספארי ← שיתוף ← הוספה למסך
         הבית, ונכנסים משם.
-      </Note>
+      </Notice>
     )
   }
   if (!VAPID_PUBLIC_KEY) {
     return (
-      <Note>
+      <Notice>
         התראות עוד לא הוגדרו (ההוראות ב-<code dir="ltr">docs/setup.md</code>).
-      </Note>
+      </Notice>
     )
   }
   if (device.isPending) return <Spinner />
@@ -96,8 +95,7 @@ function DeviceContent() {
 
   if (device.data.permission === 'denied') {
     return (
-      <div className="space-y-2 rounded-xl bg-surface-2 p-3 text-sm text-ink-2">
-        <p className="font-medium text-ink">ההתראות חסומות בטלפון הזה.</p>
+      <Notice tone="warning" title="ההתראות חסומות בטלפון הזה">
         <p>כדי לאפשר אותן:</p>
         <ul className="list-disc space-y-1 ps-5">
           <li>אייפון: הגדרות ← הודעות ← הבית ← אישור הודעות.</li>
@@ -105,7 +103,7 @@ function DeviceContent() {
           <li>דפדפן במחשב: סמל המנעול ליד הכתובת ← התראות ← לאפשר.</li>
         </ul>
         <p>אחר כך חוזרים לכאן.</p>
-      </div>
+      </Notice>
     )
   }
 
@@ -116,12 +114,12 @@ function DeviceContent() {
         <Button
           className="w-full"
           onClick={() => enable.mutate(Notification.requestPermission())}
-          disabled={enable.isPending}
+          loading={enable.isPending}
         >
-          <Bell size={18} />
+          <Bell size={18} aria-hidden />
           הפעלת התראות בטלפון הזה
         </Button>
-        <p className="text-xs text-ink-3">
+        <p className="px-1 text-sm text-ink-2">
           אחרי ההפעלה בוחרים אילו התראות לקבל. עד אז כולן כבויות.
         </p>
         {enable.error && <ErrorBox error={enable.error} />}
@@ -131,18 +129,17 @@ function DeviceContent() {
 
   return (
     <>
-      <p className="flex items-center gap-2 text-sm font-medium text-brand-700">
-        <Bell size={16} />
+      <Notice tone="positive" icon={Bell}>
         הטלפון הזה מקבל התראות
-      </p>
+      </Notice>
       <Preferences />
       <Button
         variant="ghost"
         className="w-full"
         onClick={() => disable.mutate()}
-        disabled={disable.isPending}
+        loading={disable.isPending}
       >
-        <BellOff size={18} />
+        <BellOff size={18} aria-hidden />
         כיבוי בטלפון הזה
       </Button>
       {disable.error && <ErrorBox error={disable.error} />}
@@ -156,7 +153,8 @@ function Preferences() {
   const setPref = useSetPref()
   const isAdmin = useIsAdmin()
   const test = useSendTestNotification()
-  // The tapped value until the save settles: a controlled checkbox would
+  const { toast } = useToast()
+  // The tapped value until the save settles: a controlled switch would
   // otherwise flick back for a frame before the cache catches up.
   const [saving, setSaving] = useState<Partial<Record<PrefKey, boolean>>>({})
 
@@ -180,46 +178,48 @@ function Preferences() {
       )
   }
 
+  function sendTest() {
+    test
+      .mutateAsync()
+      .then(() =>
+        toast(
+          DEMO
+            ? 'בדמו לא מגיעה התראה.'
+            : 'ההתראה נשלחה. היא אמורה להגיע לכל הטלפונים שלך תוך כמה שניות.',
+          { tone: 'positive' },
+        ),
+      )
+      .catch(() => undefined)
+  }
+
   return (
     <div className="space-y-3">
-      <ul className="space-y-2">
+      <ListGroup
+        aria-label="אילו התראות לקבל"
+        footer={
+          <>
+            הבחירה חלה על כל המכשירים שלך. ההפעלה עצמה נעשית בכל טלפון בנפרד. בין{' '}
+            <span className="num">22:00</span> ל-<span className="num">07:00</span> לא נשלחות
+            התראות, ומה שקרה בלילה מגיע ב-<span className="num">07:30</span>.
+          </>
+        }
+      >
         {prefKeysFor(isAdmin.data === true).map((key) => (
-          <li key={key}>
-            <label className="flex items-start gap-3 rounded-xl bg-surface-2 p-3">
-              <input
-                type="checkbox"
-                checked={current[key]}
-                onChange={(e) => toggle(key, e.target.checked)}
-                className="mt-1 h-4 w-4 shrink-0 accent-brand-700"
-              />
-              <span className="text-sm">
-                <span className="font-medium text-ink">{PREF_TITLES[key]}</span>
-                <span className="block text-ink-3">{DESCRIPTIONS[key]}</span>
-              </span>
-            </label>
+          <li key={key} className="px-4 py-1.5">
+            <Switch
+              checked={current[key]}
+              onCheckedChange={(value) => toggle(key, value)}
+              label={<span className="font-medium">{PREF_TITLES[key]}</span>}
+              description={DESCRIPTIONS[key]}
+            />
           </li>
         ))}
-      </ul>
+      </ListGroup>
       {setPref.error && <ErrorBox error={setPref.error} />}
-      <p className="text-xs text-ink-3">
-        הבחירה חלה על כל המכשירים שלך. ההפעלה עצמה נעשית בכל טלפון בנפרד. בין{' '}
-        <span className="num">22:00</span> ל-<span className="num">07:00</span> לא נשלחות התראות,
-        ומה שקרה בלילה מגיע ב-<span className="num">07:30</span>.
-      </p>
-      <Button
-        variant="secondary"
-        className="w-full"
-        onClick={() => test.mutate()}
-        disabled={test.isPending}
-      >
-        <Send size={18} />
-        {test.isSuccess ? 'נשלחה ✓' : 'שליחת התראת בדיקה'}
+      <Button variant="secondary" className="w-full" onClick={sendTest} loading={test.isPending}>
+        <Send size={18} aria-hidden />
+        שליחת התראת בדיקה
       </Button>
-      {test.isSuccess && (
-        <p className="text-xs text-ink-3">
-          {DEMO ? 'בדמו לא מגיעה התראה.' : 'ההתראה אמורה להגיע לכל הטלפונים שלך תוך כמה שניות.'}
-        </p>
-      )}
       {test.error && <ErrorBox error={test.error} />}
     </div>
   )

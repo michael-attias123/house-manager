@@ -7,7 +7,7 @@ export type PrefKey = (typeof PREF_KEYS)[number]
 export const PREF_TITLES: Record<PrefKey, string> = {
   bills: 'חשבונות',
   chores: 'מטלות',
-  partner: 'פעולות של בן/בת הזוג',
+  partner: 'פעולות של אחרים בבית',
   weekly: 'סיכום שבועי',
   going_out: 'לאן יוצאים',
   admin: 'ניהול',

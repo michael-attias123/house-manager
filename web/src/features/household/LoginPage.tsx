@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import { reportEvent } from '@/lib/telemetry'
 import { Button } from '@/components/ui/Button'
 import { ErrorBox } from '@/components/ui/Feedback'
+import { Notice } from '@/components/ui/Notice'
 import { useAuth } from './AuthProvider'
 import { errorCode, isEmbeddedBrowser } from './lib/authCallback'
 
@@ -30,22 +31,33 @@ export function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-8 px-6">
-      <div className="space-y-2 text-center">
-        <img src={`${import.meta.env.BASE_URL}pwa-192.png`} alt="" className="mx-auto h-20 w-20 rounded-3xl" />
-        <h1 className="text-2xl font-bold">ניהול הבית</h1>
-        <p className="text-ink-2">קניות, התחשבנות, חשבונות ומטלות — במקום אחד, לשניכם.</p>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-8 bg-page px-6 py-10">
+      <div className="space-y-3 text-center">
+        <img
+          src={`${import.meta.env.BASE_URL}pwa-192.png`}
+          alt=""
+          className="mx-auto size-18 rounded-card"
+        />
+        <h1 className="text-2xl font-bold text-balance text-ink">ניהול הבית</h1>
+        <p className="text-pretty text-ink-2">
+          קניות, התחשבנות, חשבונות ומטלות, במקום אחד לכל הבית.
+        </p>
       </div>
       {embedded && (
-        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          הדף נפתח בתוך אפליקציה (כמו אינסטגרם או פייסבוק), ו-Google לא מאפשרת להתחבר משם. פתחו את הקישור בספארי או
-          בכרום.
-        </p>
+        <Notice tone="warning">
+          הדף נפתח בתוך אפליקציה (כמו אינסטגרם או פייסבוק), ו-Google לא מאפשרת להתחבר משם. פותחים
+          את הקישור בספארי או בכרום.
+        </Notice>
       )}
-      <Button size="lg" variant="secondary" onClick={signInWithGoogle} disabled={busy}>
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-          <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z" />
-        </svg>
+      <Button size="lg" onClick={signInWithGoogle} loading={busy} className="w-full">
+        <span className="grid size-7 place-items-center rounded-full bg-surface">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+            <path
+              fill="#EA4335"
+              d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12s4.4 9.8 9.8 9.8c5.7 0 9.4-4 9.4-9.6 0-.6-.1-1.1-.2-1.6H12z"
+            />
+          </svg>
+        </span>
         כניסה עם Google
       </Button>
       {error != null ? (
@@ -60,6 +72,6 @@ export function LoginPage() {
           </div>
         )
       )}
-    </div>
+    </main>
   )
 }
