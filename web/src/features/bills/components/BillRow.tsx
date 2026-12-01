@@ -1,56 +1,101 @@
+import { Check, CircleAlert } from 'lucide-react'
 import type { Bill } from '@/lib/db-types'
 import { relativeDay, todayISO } from '@/lib/dates'
 import { formatILS } from '@/lib/money'
-import { cn } from '@/lib/cn'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { billStatus, frequencyLabel } from '../lib/bills'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
+import { IconTile } from '@/components/ui/IconTile'
+import { ListRow } from '@/components/ui/ListGroup'
+import { Nums } from '@/components/ui/Nums'
+import { usePendingBill } from '../hooks'
+import { billStatus, frequencyLabel, type BillRowStatus } from '../lib/bills'
 
 interface BillRowProps {
   bill: Bill
   onOpen: () => void
+  /** Shows a "שולם" button while the bill is due (not for standing orders). */
   onPay?: () => void
+  /** Paid lately (from its payments); shown as a "שולם" badge while nothing is due. */
+  paid?: boolean
 }
 
-export function BillRow({ bill, onOpen, onPay }: BillRowProps) {
-  const status = billStatus(bill, todayISO())
+/** A bill in a ListGroup: icon, name, how often and how much, and when it is due. */
+export function BillRow({ bill, onOpen, onPay, paid = false }: BillRowProps) {
+  const pending = usePendingBill(bill.id)
+  const due = billStatus(bill, todayISO())
+  const status: BillRowStatus =
+    pending?.kind === 'paid' || (paid && due === 'upcoming') ? 'paid' : due
+  const when = relativeDay(bill.next_due_date)
+
+  const meta = [
+    frequencyLabel(bill.frequency),
+    bill.auto_create ? 'הוראת קבע' : null,
+  ].filter(Boolean).join(' · ')
+
   return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-start">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-xl" aria-hidden>
-          {bill.icon ?? '🧾'}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">{bill.name}</span>
-          <span className="block text-xs text-ink-3">
-            {frequencyLabel(bill.frequency)}
-            {bill.amount ? (
-              <>
-                {' · '}
-                <span className="num">
-                  {bill.amount_type === 'fixed' ? '' : '~'}
-                  {formatILS(Number(bill.amount))}
-                </span>
-              </>
-            ) : null}
-            {bill.auto_create ? ' · הוראת קבע' : ''}
-          </span>
-        </span>
-        <span
-          className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-xs font-medium',
-            status === 'overdue' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
-            status === 'due_soon' && 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-            status === 'upcoming' && 'bg-surface-2 text-ink-2',
-          )}
-        >
-          {relativeDay(bill.next_due_date)}
-        </span>
-      </button>
-      {onPay && !bill.auto_create && status !== 'upcoming' && (
-        <Button size="sm" onClick={onPay}>
-          שולם
-        </Button>
-      )}
-    </li>
+    <ListRow
+      onClick={onOpen}
+      leading={
+        <IconTile
+          icon={<EmojiIcon emoji={bill.icon || '🧾'} size={20} />}
+          tone={status === 'overdue' ? 'negative' : 'neutral'}
+        />
+      }
+      title={bill.name}
+      meta={
+        <>
+          {bill.amount ? (
+            <>
+              <span className="num">
+                {bill.amount_type === 'fixed' ? '' : '~'}
+                {formatILS(Number(bill.amount)).replace(/\u200f/g, '')}
+              </span>
+              {' · '}
+            </>
+          ) : null}
+          {meta}
+        </>
+      }
+      trailing={<StatusBadge status={status} when={when} />}
+      trailingControl={
+        onPay && !bill.auto_create && status !== 'upcoming' && status !== 'paid' ? (
+          <Button size="sm" variant="secondary" onClick={onPay} aria-label={`שולם: ${bill.name}`}>
+            <Check size={16} aria-hidden />
+            שולם
+          </Button>
+        ) : undefined
+      }
+    />
   )
+}
+
+function StatusBadge({ status, when }: { status: BillRowStatus; when: string }) {
+  switch (status) {
+    case 'paid':
+      return (
+        <Badge tone="positive" icon={Check}>
+          שולם
+        </Badge>
+      )
+    case 'overdue':
+      return (
+        <Badge tone="negative" icon={CircleAlert}>
+          <span className="sr-only">באיחור, </span>
+          <Nums text={when} />
+        </Badge>
+      )
+    case 'due_soon':
+      return (
+        <Badge tone="warning">
+          <Nums text={when} />
+        </Badge>
+      )
+    default:
+      return (
+        <Badge>
+          <Nums text={when} />
+        </Badge>
+      )
+  }
 }

@@ -1,18 +1,22 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Archive } from 'lucide-react'
 import type { Bill, BillFrequency, BillPayment } from '@/lib/db-types'
 import { addDays, formatDay, todayISO } from '@/lib/dates'
 import { formatILS, parseAmount } from '@/lib/money'
 import { Button } from '@/components/ui/Button'
-import { ConfirmButton } from '@/components/ui/ConfirmButton'
 import { Chip } from '@/components/ui/Chip'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
 import { Field, Input, Select } from '@/components/ui/Field'
 import { ErrorBox } from '@/components/ui/Feedback'
+import { IconPicker } from '@/components/ui/IconPicker'
 import { Segmented } from '@/components/ui/Segmented'
+import { Nums } from '@/components/ui/Nums'
 import { Sheet } from '@/components/ui/Sheet'
+import { Switch } from '@/components/ui/Switch'
+import { ICON_CHOICES } from '@/lib/icons'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import { EXPENSE_CATEGORIES } from '@/features/expenses/lib/categories'
-import { useArchiveBill, useSaveBill } from '../hooks'
+import { useArchiveBillWithUndo, useSaveBill } from '../hooks'
 import { BILL_PRESETS, FREQUENCIES, type BillPreset } from '../lib/bills'
 
 interface BillSheetProps {
@@ -24,7 +28,8 @@ interface BillSheetProps {
 export function BillSheet({ bill, payments, onClose }: BillSheetProps) {
   const { household, members, user } = useHousehold()
   const save = useSaveBill()
-  const archive = useArchiveBill()
+  const archive = useArchiveBillWithUndo()
+  const iconLabelId = useId()
   const [name, setName] = useState(bill?.name ?? '')
   const [icon, setIcon] = useState(bill?.icon ?? '🧾')
   const [provider, setProvider] = useState(bill?.provider ?? '')
@@ -86,40 +91,53 @@ export function BillSheet({ bill, payments, onClose }: BillSheetProps) {
             שמירה
           </Button>
           {bill && (
-            <ConfirmButton
+            <Button
               variant="ghost"
-              aria-label="העברה לארכיון (ההיסטוריה נשמרת)"
-              confirmLabel="לארכיון?"
-              onConfirm={async () => {
-                await archive.mutateAsync(bill.id)
-                onClose()
+              loading={archive.isPending}
+              onClick={async () => {
+                try {
+                  await archive.archive(bill)
+                  onClose()
+                } catch (err) {
+                  setError(err)
+                }
               }}
             >
-              <Archive size={18} />
-            </ConfirmButton>
+              <Archive size={18} aria-hidden />
+              לארכיון
+            </Button>
           )}
         </div>
       }
     >
       <div className="space-y-4">
         {!bill && (
-          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+          <div
+            role="group"
+            aria-label="חשבונות נפוצים"
+            className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1"
+          >
             {BILL_PRESETS.map((p) => (
               <Chip key={p.name} selected={name === p.name} onClick={() => applyPreset(p)}>
-                {p.icon} {p.name}
+                <EmojiIcon emoji={p.icon} size={16} />
+                {p.name}
               </Chip>
             ))}
           </div>
         )}
-        <div className="grid grid-cols-[4rem_1fr] gap-3">
-          <Field label="אייקון">
-            {(id) => (
-              <Input id={id} className="text-center text-xl" value={icon} onChange={(e) => setIcon(e.target.value)} />
-            )}
-          </Field>
-          <Field label="שם">
-            {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
-          </Field>
+        <Field label="שם">
+          {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+        </Field>
+        <div className="space-y-1.5">
+          <span id={iconLabelId} className="block text-sm font-medium text-ink-2">
+            אייקון
+          </span>
+          <IconPicker
+            choices={ICON_CHOICES.bills}
+            value={icon}
+            onChange={setIcon}
+            aria-labelledby={iconLabelId}
+          />
         </div>
         <Field label="ספק (לא חובה)">
           {(id) => (
@@ -127,6 +145,8 @@ export function BillSheet({ bill, payments, onClose }: BillSheetProps) {
           )}
         </Field>
         <Segmented
+          role="radiogroup"
+          aria-label="סוג הסכום"
           value={amountType}
           onChange={setAmountType}
           options={[
@@ -156,7 +176,7 @@ export function BillSheet({ bill, payments, onClose }: BillSheetProps) {
           <Field label="תשלום הבא">
             {(id) => <Input id={id} type="date" value={nextDue} onChange={(e) => setNextDue(e.target.value)} />}
           </Field>
-          <Field label="בדרך כלל משלם/ת">
+          <Field label="תשלום בדרך כלל על ידי">
             {(id) => (
               <Select id={id} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
                 {members.map((m) => (
@@ -173,37 +193,34 @@ export function BillSheet({ bill, payments, onClose }: BillSheetProps) {
             <Select id={id} value={category} onChange={(e) => setCategory(e.target.value)}>
               {EXPENSE_CATEGORIES.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.emoji} {c.label}
+                  {c.label}
                 </option>
               ))}
             </Select>
           )}
         </Field>
         {amountType === 'fixed' && (
-          <label className="flex items-start gap-3 rounded-xl bg-surface-2 p-3">
-            <input
-              type="checkbox"
-              checked={autoCreate}
-              onChange={(e) => setAutoCreate(e.target.checked)}
-              className="mt-1 h-4 w-4 accent-brand-700"
-            />
-            <span className="text-sm">
-              הוראת קבע — לרשום אוטומטית בכל מועד
-              <span className="block text-ink-3">ההוצאה תיכנס להתחשבנות בתאריך התשלום, בלי ללחוץ "שולם".</span>
-            </span>
-          </label>
+          <Switch
+            checked={autoCreate}
+            onCheckedChange={setAutoCreate}
+            label="הוראת קבע: נרשם לבד בכל מועד"
+            description='ההוצאה נכנסת להתחשבנות בתאריך התשלום, בלי ללחוץ "שולם".'
+            className="rounded-control bg-surface-2 px-3"
+          />
         )}
 
         {history.length > 0 && (
           <div className="space-y-2">
-            <h3 className="text-sm font-medium text-ink-2">תשלומים אחרונים</h3>
+            <h3 className="font-semibold text-ink">תשלומים אחרונים</h3>
             <ul className="space-y-1.5">
               {history.map((p) => (
                 <li key={p.id} className="flex items-center gap-2 text-sm">
-                  <span className="w-24 shrink-0 text-ink-3">{formatDay(p.due_date)}</span>
+                  <span className="w-24 shrink-0 text-ink-2">
+                    <Nums text={formatDay(p.due_date)} />
+                  </span>
                   <span className="h-2 flex-1 rounded-full bg-surface-2">
                     <span
-                      className="block h-2 rounded-full bg-brand-500"
+                      className="block h-2 rounded-full bg-viz"
                       style={{ width: `${(Number(p.amount) / maxPaid) * 100}%` }}
                     />
                   </span>

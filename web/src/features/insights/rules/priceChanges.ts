@@ -20,7 +20,7 @@ export const priceChanges: InsightRule = {
           tone: 'warning',
           icon: '🏷️',
           title: `${c.product_name} התייקר ב-${c.pct}%`,
-          body: `ב${storeName.get(c.store_id) ?? 'סניף'}: ${formatILS(Number(c.old_price))} ← ${formatILS(Number(c.new_price))}. כדאי לבדוק בהשוואת הסלים.`,
+          body: `ב${storeName.get(c.store_id) ?? 'סניף'}: מ-${formatILS(Number(c.old_price))} ל-${formatILS(Number(c.new_price))}. כדאי לבדוק בהשוואת הסלים.`,
           link: { to: '/prices', label: 'להשוואה' },
           priority: 45,
         })

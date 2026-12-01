@@ -13,7 +13,7 @@ export const overdueBills: InsightRule = {
         id: `overdue-bill:${b.id}`,
         tone: 'warning' as const,
         icon: b.icon ?? '🧾',
-        title: `${b.name} — עבר מועד התשלום`,
+        title: `${b.name}: עבר מועד התשלום`,
         body: `היה אמור להשתלם לפני ${diffDays(today, b.next_due_date)} ימים. שילמתם? סמנו "שולם".`,
         link: { to: '/bills', label: 'לחשבונות' },
         priority: 90,

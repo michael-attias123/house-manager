@@ -37,6 +37,16 @@ export async function archiveBill(id: string): Promise<void> {
   unwrap(await supabase.from('bills').update({ active: false, auto_create: false }).eq('id', id))
 }
 
+/** Undoes archiveBill: active again, with the standing order it had. */
+export async function restoreBill(bill: Pick<Bill, 'id' | 'auto_create'>): Promise<void> {
+  unwrap(
+    await supabase
+      .from('bills')
+      .update({ active: true, auto_create: bill.auto_create })
+      .eq('id', bill.id),
+  )
+}
+
 export async function payBill(input: { billId: string; amount: number; paidBy: string; paidOn: ISODate }) {
   return unwrap(
     await supabase.rpc('pay_bill', {

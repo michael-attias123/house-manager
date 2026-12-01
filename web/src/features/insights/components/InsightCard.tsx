@@ -1,31 +1,59 @@
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/cn'
+import { Card } from '@/components/ui/Card'
+import { ForwardIcon } from '@/components/ui/Chevrons'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
+import { IconTile } from '@/components/ui/IconTile'
+import type { Tone } from '@/components/ui/tones'
 import type { Insight } from '../types'
 
-const toneStyles: Record<Insight['tone'], { className: string; label: string }> = {
-  warning: { className: 'border-s-amber-500', label: 'לתשומת לב' },
-  tip: { className: 'border-s-brand-600', label: 'טיפ' },
-  good: { className: 'border-s-emerald-500', label: 'כל הכבוד' },
-  info: { className: 'border-s-slate-400', label: 'לידיעה' },
+/** Each tone is a tint on the icon and a name for screen readers; no stripe, no label above the title. */
+const toneStyles: Record<Insight['tone'], { tone: Tone; label: string }> = {
+  warning: { tone: 'warning', label: 'לתשומת לב' },
+  tip: { tone: 'accent', label: 'טיפ' },
+  good: { tone: 'positive', label: 'חדשות טובות' },
+  info: { tone: 'info', label: 'לידיעה' },
 }
 
-export function InsightCard({ insight }: { insight: Insight }) {
+interface InsightCardProps {
+  insight: Insight
+  /** 'card' (default) stands alone; 'row' is an `<li>` inside a ListGroup. */
+  variant?: 'card' | 'row'
+}
+
+export function InsightCard({ insight, variant = 'card' }: InsightCardProps) {
   const tone = toneStyles[insight.tone]
-  return (
-    <article className={cn('flex gap-3 rounded-2xl border border-line border-s-4 bg-surface p-3', tone.className)}>
-      <span className="text-2xl" aria-hidden>
-        {insight.icon}
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-xs text-ink-3">{tone.label}</p>
-        <h3 className="font-medium leading-snug">{insight.title}</h3>
-        {insight.body && <p className="text-sm text-ink-2">{insight.body}</p>}
+  const content = (
+    <>
+      <IconTile
+        icon={<EmojiIcon emoji={insight.icon} size={20} />}
+        tone={tone.tone}
+        label={tone.label}
+      />
+      <div className="min-w-0 flex-1">
+        <h3 className="leading-snug font-medium text-pretty text-ink">{insight.title}</h3>
+        {insight.body && (
+          <p className="mt-1 text-sm leading-relaxed text-pretty text-ink-2">{insight.body}</p>
+        )}
         {insight.link && (
-          <Link to={insight.link.to} className="inline-block text-sm font-medium text-brand-700 dark:text-brand-200">
-            {insight.link.label} ←
+          <Link
+            to={insight.link.to}
+            className="-ms-2 mt-0.5 inline-flex min-h-11 items-center gap-0.5 rounded-control px-2 text-sm font-medium text-accent-ink transition-colors duration-(--dur-fast) hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            {insight.link.label}
+            <ForwardIcon size={16} />
           </Link>
         )}
       </div>
-    </article>
+    </>
+  )
+  if (variant === 'row') {
+    return <li className={cn('flex gap-3 px-4 pt-3', insight.link ? 'pb-1' : 'pb-3')}>{content}</li>
+  }
+  const layout = cn('flex gap-3', insight.link && 'pb-1.5')
+  return (
+    <Card as="article" className={layout}>
+      {content}
+    </Card>
   )
 }

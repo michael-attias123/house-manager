@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { SplitType } from '@/lib/db-types'
 import { todayISO } from '@/lib/dates'
 import { formatILS, parseAmount } from '@/lib/money'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { Chip } from '@/components/ui/Chip'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
 import { Field, Input, Select } from '@/components/ui/Field'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { MemberAvatar } from '@/components/ui/MemberAvatar'
@@ -12,7 +14,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Sheet } from '@/components/ui/Sheet'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import type { ExpenseWithShares } from '../api'
-import { useDeleteExpense, useSaveExpense } from '../hooks'
+import { useDeleteExpenseWithUndo, useSaveExpense } from '../hooks'
 import { EXPENSE_CATEGORIES } from '../lib/categories'
 import { computeShares, validateSplit, type SplitInput } from '../lib/split'
 
@@ -26,7 +28,7 @@ interface ExpenseSheetProps {
 export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
   const { household, members, user } = useHousehold()
   const save = useSaveExpense()
-  const remove = useDeleteExpense()
+  const remove = useDeleteExpenseWithUndo()
 
   const initialSplit: EditableSplit =
     expense?.split_type === 'default' ? 'percent' : ((expense?.split_type as EditableSplit) ?? 'equal')
@@ -58,6 +60,7 @@ export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
     () => (expense?.split_type === 'full' && Object.keys(sharesById)[0]) || members.find((m) => m.user_id !== paidBy)?.user_id || user.id,
   )
   const [error, setError] = useState<unknown>(null)
+  const splitLabelId = useId()
 
   const amount = parseAmount(amountText) ?? 0
   const splitInput: SplitInput = useMemo(() => {
@@ -113,13 +116,14 @@ export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
           {expense && (
             <Button
               variant="ghost"
-              className="text-rose-600"
-              onClick={async () => {
-                await remove.mutateAsync(expense.id)
+              className="text-negative enabled:hover:text-negative"
+              onClick={() => {
+                remove(expense)
                 onClose()
               }}
             >
-              <Trash2 size={18} />
+              <Trash2 size={18} aria-hidden />
+              מחיקה
             </Button>
           )}
         </div>
@@ -145,10 +149,18 @@ export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
           </Field>
         </div>
 
-        <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+        <div
+          role="group"
+          aria-label="קטגוריה"
+          className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1"
+        >
           {EXPENSE_CATEGORIES.map((c) => (
-            <Chip key={c.id} selected={category === c.id} onClick={() => setCategory(c.id)}>
-              <span aria-hidden>{c.emoji}</span>
+            <Chip
+              key={c.id}
+              selected={category === c.id}
+              onClick={() => setCategory(c.id)}
+            >
+              <EmojiIcon emoji={c.emoji} size={16} />
               {c.label}
             </Chip>
           ))}
@@ -173,27 +185,38 @@ export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
 
         {members.length > 1 && (
           <div className="space-y-3">
-            <span className="block text-sm font-medium text-ink-2">איך מתחלקים?</span>
+            <span id={splitLabelId} className="block text-sm font-medium text-ink-2">
+              איך מתחלקים?
+            </span>
             <Segmented
+              role="radiogroup"
+              aria-labelledby={splitLabelId}
               value={splitType}
               onChange={setSplitType}
               options={[
                 { value: 'equal', label: 'שווה' },
                 { value: 'percent', label: 'אחוזים' },
                 { value: 'exact', label: 'סכומים' },
-                { value: 'full', label: 'הכל על' },
+                { value: 'full', label: 'הכל על אחד' },
               ]}
             />
+            {splitType === 'full' && (
+              <Segmented
+                role="radiogroup"
+                aria-label="על מי כל הסכום?"
+                value={owedBy}
+                onChange={setOwedBy}
+                options={members.map((m) => ({ value: m.user_id, label: m.display_name }))}
+              />
+            )}
             <ul className="space-y-2">
               {members.map((m) => (
-                <li key={m.user_id} className="flex items-center gap-3">
+                <li key={m.user_id} className="flex min-h-11 items-center gap-3">
                   <MemberAvatar member={m} size="sm" />
                   <span className="flex-1">{m.display_name}</span>
                   {splitType === 'equal' && (
-                    <input
-                      type="checkbox"
-                      aria-label={`${m.display_name} משתתף`}
-                      className="h-5 w-5 accent-brand-700"
+                    <Checkbox
+                      aria-label={`${m.display_name} בחלוקה`}
                       checked={participants.includes(m.user_id)}
                       onChange={(e) =>
                         setParticipants((p) =>
@@ -221,23 +244,13 @@ export function ExpenseSheet({ expense, onClose }: ExpenseSheetProps) {
                       onChange={(e) => setExact((p) => ({ ...p, [m.user_id]: e.target.value }))}
                     />
                   )}
-                  {splitType === 'full' && (
-                    <input
-                      type="radio"
-                      name="owed-by"
-                      aria-label={`הכל על ${m.display_name}`}
-                      className="h-5 w-5 accent-brand-700"
-                      checked={owedBy === m.user_id}
-                      onChange={() => setOwedBy(m.user_id)}
-                    />
-                  )}
                   <span className="num w-20 text-end text-sm text-ink-2">
                     {shares ? formatILS(shares[m.user_id] ?? 0) : '—'}
                   </span>
                 </li>
               ))}
             </ul>
-            {amount > 0 && validation && <p className="text-sm text-rose-600">{validation}</p>}
+            {amount > 0 && validation && <p className="text-sm text-negative">{validation}</p>}
           </div>
         )}
         {error != null && <ErrorBox error={error} />}

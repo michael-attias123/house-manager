@@ -43,6 +43,29 @@ export function suggestedAmount(bill: Pick<Bill, 'amount' | 'amount_type'>, paym
   return bill.amount ? Number(bill.amount) : null
 }
 
+/** What a bill row shows: its due status, or "paid" for a bill paid lately. */
+export type BillRowStatus = BillStatus | 'paid'
+
+/** True when the bill's latest payment was made within `days` and nothing is due yet. */
+export function recentlyPaid(
+  bill: Pick<Bill, 'id' | 'next_due_date'>,
+  payments: Pick<BillPayment, 'bill_id' | 'paid_on'>[],
+  today: ISODate,
+  days = 7,
+): boolean {
+  if (billStatus(bill, today) !== 'upcoming') return false
+  return payments.some((p) => {
+    if (p.bill_id !== bill.id) return false
+    const ago = diffDays(today, p.paid_on)
+    return ago >= 0 && ago <= days
+  })
+}
+
+/** A fixed bill with a known amount is paid in one tap, with the default payer and today's date. */
+export function canQuickPay(bill: Pick<Bill, 'amount_type' | 'amount'>): boolean {
+  return bill.amount_type === 'fixed' && Number(bill.amount) > 0
+}
+
 export interface BillPreset {
   name: string
   icon: string

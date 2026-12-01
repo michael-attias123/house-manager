@@ -65,7 +65,7 @@ export const compareBeforeShopping: InsightRule = {
         tone: 'info',
         icon: '🏪',
         title: `יש ${open} פריטים ברשימה`,
-        body: 'לפני שיוצאים — כדאי לבדוק באיזה סניף הסל הכי זול.',
+        body: 'לפני שיוצאים, כדאי לבדוק באיזה סניף הסל הכי זול.',
         link: { to: '/prices', label: 'להשוואת סלים' },
         priority: 30,
       },
