@@ -1,14 +1,16 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, FileUp, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, FileUp } from 'lucide-react'
 import { formatDay } from '@/lib/dates'
 import { formatILS } from '@/lib/money'
-import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
 import { Card, CardTitle } from '@/components/ui/Card'
+import { ForwardIcon } from '@/components/ui/Chevrons'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { Select } from '@/components/ui/Field'
+import { Notice } from '@/components/ui/Notice'
+import { Segmented } from '@/components/ui/Segmented'
 import { Sheet } from '@/components/ui/Sheet'
 import { addPlaceholderMember } from '@/features/household/api'
 import { householdKeys, useHousehold } from '@/features/household/HouseholdProvider'
@@ -36,6 +38,21 @@ import {
 // is created on import, until then rows use this stand-in id.
 const NEW = 'new:'
 
+const KIND_OPTIONS: { value: RowKind; label: string }[] = [
+  { value: 'expense', label: 'הוצאה' },
+  { value: 'transfer', label: 'העברה' },
+]
+
+/** A step in a menu path, pointing the way the text reads. */
+function Step() {
+  return (
+    <>
+      <ForwardIcon size={14} className="inline align-[-2px] text-ink-3" />
+      <span className="sr-only">, </span>
+    </>
+  )
+}
+
 export default function SplitwiseImportCard() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<{ name: string; data: SplitwiseFile } | null>(null)
@@ -57,8 +74,8 @@ export default function SplitwiseImportCard() {
     <Card className="space-y-2">
       <CardTitle>ייבוא מ-Splitwise</CardTitle>
       <p className="text-sm text-ink-2">
-        מעבירים לכאן את ההיסטוריה מ-Splitwise, פעם אחת. ב-Splitwise: הקבוצה ← הגדרות ←{' '}
-        <span dir="ltr">Export as spreadsheet</span>, ואז בוחרים כאן את קובץ ה-CSV.
+        מעבירים לכאן את ההיסטוריה מ-Splitwise, פעם אחת. ב-Splitwise: הקבוצה <Step /> הגדרות{' '}
+        <Step /> <span dir="ltr">Export as spreadsheet</span>, ואז בוחרים כאן את קובץ ה-CSV.
       </p>
       <Button variant="secondary" onClick={() => inputRef.current?.click()}>
         <FileUp size={18} />
@@ -186,7 +203,7 @@ function ImportSheet({
         }
       >
         <div className="flex flex-col items-center gap-2 py-6 text-center">
-          <CheckCircle2 size={40} className="text-emerald-600" />
+          <CheckCircle2 size={40} className="text-positive" aria-hidden />
           {result.expenses + result.settlements === 0 ? (
             <p className="text-lg font-semibold">הקובץ הזה כבר יובא, לא נוסף כלום</p>
           ) : (
@@ -232,7 +249,7 @@ function ImportSheet({
         </p>
 
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-ink-2">מי זה מי</h3>
+          <h3 className="font-semibold text-ink">מי זה מי</h3>
           {data.people.map((name, i) => (
             <div key={name} className="flex items-center gap-3">
               <span className="min-w-0 flex-1 truncate" dir="auto">
@@ -257,25 +274,12 @@ function ImportSheet({
             </div>
           ))}
           {duplicatePeople && (
-            <p className="text-sm text-rose-600">כל אחד מכם צריך להופיע פעם אחת.</p>
+            <p className="text-sm text-negative">כל אדם צריך להופיע פעם אחת.</p>
           )}
         </section>
 
         {expected && (
-          <div
-            className={cn(
-              'flex items-start gap-2 rounded-xl p-3 text-sm',
-              matches
-                ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100'
-                : 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100',
-            )}
-          >
-            {matches ? (
-              <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
-            ) : (
-              <TriangleAlert size={18} className="mt-0.5 shrink-0" />
-            )}
-            <span>
+          <Notice tone={matches ? 'positive' : 'warning'}>
               {matches
                 ? 'המאזן תואם ל-Splitwise'
                 : 'המאזן לא תואם ל-Splitwise, בגלל שורות שלא ייובאו'}
@@ -286,12 +290,11 @@ function ImportSheet({
                 </>
               )}
               . היתרה תתווסף למה שכבר רשום כאן.
-            </span>
-          </div>
+          </Notice>
         )}
 
         <section className="space-y-1">
-          <h3 className="text-sm font-semibold text-ink-2">השורות</h3>
+          <h3 className="font-semibold text-ink">השורות</h3>
           <p className="text-xs text-ink-3">
             החזרים ביניכם מסומנים כ"העברה" כדי שלא ייספרו כהוצאה. אפשר לשנות לכל שורה.
           </p>
@@ -315,35 +318,21 @@ function ImportSheet({
                           : `שולם ע״י ${payer}`}
                       </span>
                     )}
-                    {!c.ok && <span className="text-rose-600">· לא ייובא: {c.reason}</span>}
+                    {!c.ok && <span className="text-negative">· לא ייובא: {c.reason}</span>}
                   </div>
                   <div className="flex items-center gap-2">
-                    <div
-                      className="flex rounded-lg bg-surface-2 p-0.5 text-xs"
-                      role="group"
-                      aria-label="סוג השורה"
-                    >
-                      {(['expense', 'transfer'] as const).map((k) => (
-                        <button
-                          key={k}
-                          type="button"
-                          aria-pressed={kinds[i] === k}
-                          onClick={() => setKinds((ks) => ks.map((v, j) => (j === i ? k : v)))}
-                          className={cn(
-                            'rounded-md px-2.5 py-1',
-                            kinds[i] === k
-                              ? 'bg-surface font-medium text-ink shadow-sm'
-                              : 'text-ink-2',
-                          )}
-                        >
-                          {k === 'expense' ? 'הוצאה' : 'העברה'}
-                        </button>
-                      ))}
-                    </div>
+                    <Segmented
+                      role="radiogroup"
+                      aria-label={`סוג השורה ${row.description}`}
+                      className="w-44 shrink-0"
+                      value={kinds[i]}
+                      onChange={(k) => setKinds((ks) => ks.map((v, j) => (j === i ? k : v)))}
+                      options={KIND_OPTIONS}
+                    />
                     {kinds[i] === 'expense' && (
                       <Select
                         aria-label={`קטגוריה של ${row.description}`}
-                        className="h-8 flex-1 py-0 text-sm"
+                        className="min-h-11 min-w-0 flex-1 py-0 text-sm"
                         value={categories[i]}
                         onChange={(e) =>
                           setCategories((cs) => cs.map((v, j) => (j === i ? e.target.value : v)))
@@ -351,7 +340,7 @@ function ImportSheet({
                       >
                         {EXPENSE_CATEGORIES.map((cat) => (
                           <option key={cat.id} value={cat.id}>
-                            {cat.emoji} {cat.label}
+                            {cat.label}
                           </option>
                         ))}
                       </Select>

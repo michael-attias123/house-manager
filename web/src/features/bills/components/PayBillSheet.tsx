@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { Check } from 'lucide-react'
 import type { Bill, BillPayment } from '@/lib/db-types'
 import { formatDay, todayISO } from '@/lib/dates'
 import { parseAmount } from '@/lib/money'
@@ -6,9 +7,10 @@ import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { Segmented } from '@/components/ui/Segmented'
+import { Nums } from '@/components/ui/Nums'
 import { Sheet } from '@/components/ui/Sheet'
 import { useHousehold } from '@/features/household/HouseholdProvider'
-import { usePayBill, useSkipBill } from '../hooks'
+import { useBillActionsWithUndo } from '../hooks'
 import { suggestedAmount } from '../lib/bills'
 
 interface PayBillSheetProps {
@@ -19,8 +21,8 @@ interface PayBillSheetProps {
 
 export function PayBillSheet({ bill, payments, onClose }: PayBillSheetProps) {
   const { members, user } = useHousehold()
-  const pay = usePayBill()
-  const skip = useSkipBill()
+  const actions = useBillActionsWithUndo()
+  const payerLabelId = useId()
   const suggestion = suggestedAmount(
     bill,
     payments.filter((p) => p.bill_id === bill.id),
@@ -30,15 +32,11 @@ export function PayBillSheet({ bill, payments, onClose }: PayBillSheetProps) {
   const [paidOn, setPaidOn] = useState(todayISO())
   const [error, setError] = useState<unknown>(null)
 
-  async function submit() {
+  function submit() {
     const amount = parseAmount(amountText)
     if (!amount) return setError(new Error('צריך סכום'))
-    try {
-      await pay.mutateAsync({ billId: bill.id, amount, paidBy, paidOn })
-      onClose()
-    } catch (err) {
-      setError(err)
-    }
+    actions.pay(bill, { amount, paidBy, paidOn })
+    onClose()
   }
 
   return (
@@ -48,13 +46,14 @@ export function PayBillSheet({ bill, payments, onClose }: PayBillSheetProps) {
       title={`תשלום ${bill.name}`}
       footer={
         <div className="flex gap-2">
-          <Button className="flex-1" onClick={submit} disabled={pay.isPending}>
-            שולם ✓
+          <Button className="flex-1" onClick={submit}>
+            <Check size={18} aria-hidden />
+            שולם
           </Button>
           <Button
             variant="ghost"
-            onClick={async () => {
-              await skip.mutateAsync(bill.id)
+            onClick={() => {
+              actions.skip(bill)
               onClose()
             }}
           >
@@ -65,7 +64,8 @@ export function PayBillSheet({ bill, payments, onClose }: PayBillSheetProps) {
     >
       <div className="space-y-4">
         <p className="text-sm text-ink-2">
-          תשלום עבור {formatDay(bill.next_due_date)}. ההוצאה תיכנס להתחשבנות לפי חלוקת ברירת המחדל.
+          התשלום של <Nums text={formatDay(bill.next_due_date)} />. ההוצאה תיכנס להתחשבנות לפי
+          החלוקה הרגילה שלכם.
         </p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="סכום">
@@ -79,8 +79,12 @@ export function PayBillSheet({ bill, payments, onClose }: PayBillSheetProps) {
         </div>
         {members.length > 1 && (
           <div className="space-y-1.5">
-            <span className="block text-sm font-medium text-ink-2">מי שילם?</span>
+            <span id={payerLabelId} className="block text-sm font-medium text-ink-2">
+              מי שילם?
+            </span>
             <Segmented
+              role="radiogroup"
+              aria-labelledby={payerLabelId}
               value={paidBy}
               onChange={setPaidBy}
               options={members.map((m) => ({ value: m.user_id, label: m.display_name }))}

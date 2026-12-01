@@ -33,11 +33,11 @@ export function MonthlyTrend({ data }: MonthlyTrendProps) {
             onClick={() => setSelected(i)}
             onMouseEnter={() => setSelected(i)}
             onFocus={() => setSelected(i)}
-            className="group flex h-full flex-1 items-end"
+            className="group flex h-full flex-1 items-end rounded-t-[4px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             <span
               className={cn(
-                'block w-full rounded-t-[4px] bg-viz transition-opacity',
+                'block w-full rounded-t-[4px] bg-viz transition-opacity duration-(--dur-fast) ease-out-soft',
                 i === selected ? 'opacity-100 ring-2 ring-ink ring-offset-2 ring-offset-surface' : 'opacity-80',
               )}
               style={{ height: `${Math.max(2, (d.total / max) * 100)}%` }}
@@ -45,7 +45,7 @@ export function MonthlyTrend({ data }: MonthlyTrendProps) {
           </button>
         ))}
       </div>
-      <div className="flex gap-2 text-center text-xs text-ink-3">
+      <div className="flex gap-2 text-center text-xs text-ink-2" aria-hidden>
         {data.map((d) => (
           <span key={d.month} className="flex-1">
             {formatShortMonth(d.month)}

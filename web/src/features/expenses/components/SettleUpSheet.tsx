@@ -6,7 +6,7 @@ import { Field, Input, Select } from '@/components/ui/Field'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { Sheet } from '@/components/ui/Sheet'
 import { useHousehold } from '@/features/household/HouseholdProvider'
-import { useAddSettlement } from '../hooks'
+import { useAddSettlementWithUndo } from '../hooks'
 import type { Transfer } from '../lib/balances'
 
 interface SettleUpSheetProps {
@@ -16,7 +16,7 @@ interface SettleUpSheetProps {
 
 export function SettleUpSheet({ suggestion, onClose }: SettleUpSheetProps) {
   const { household, members, user, partner } = useHousehold()
-  const add = useAddSettlement()
+  const add = useAddSettlementWithUndo()
   const [from, setFrom] = useState(suggestion?.from ?? user.id)
   const [to, setTo] = useState(suggestion?.to ?? partner?.user_id ?? '')
   const [amountText, setAmountText] = useState(suggestion ? String(suggestion.amount) : '')
@@ -25,11 +25,12 @@ export function SettleUpSheet({ suggestion, onClose }: SettleUpSheetProps) {
   const [error, setError] = useState<unknown>(null)
 
   async function submit() {
+    setError(null)
     const amount = parseAmount(amountText)
     if (!amount) return setError(new Error('צריך סכום'))
-    if (from === to) return setError(new Error('בחרו שני אנשים שונים'))
+    if (from === to) return setError(new Error('ההעברה צריכה להיות בין שני אנשים שונים'))
     try {
-      await add.mutateAsync({
+      await add.record({
         household_id: household.id,
         from_user: from,
         to_user: to,
@@ -49,17 +50,17 @@ export function SettleUpSheet({ suggestion, onClose }: SettleUpSheetProps) {
       onClose={onClose}
       title="סגירת חשבון"
       footer={
-        <Button className="w-full" onClick={submit} disabled={add.isPending}>
+        <Button className="w-full" onClick={submit} loading={add.isPending}>
           רישום ההעברה
         </Button>
       }
     >
       <div className="space-y-4">
-        <p className="text-sm text-ink-2">
-          העברתם כסף (ביט, פייבוקס, מזומן)? רשמו כאן כדי לאפס את היתרה.
+        <p className="text-sm text-pretty text-ink-2">
+          אחרי העברה בביט, בפייבוקס או במזומן, רושמים אותה כאן והיתרה מתאפסת.
         </p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="מי העביר">
+          <Field label="ממי">
             {(id) => (
               <Select id={id} value={from} onChange={(e) => setFrom(e.target.value)}>
                 {members.map((m) => (
@@ -85,15 +86,25 @@ export function SettleUpSheet({ suggestion, onClose }: SettleUpSheetProps) {
         <div className="grid grid-cols-2 gap-3">
           <Field label="סכום">
             {(id) => (
-              <Input id={id} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
+              <Input
+                id={id}
+                inputMode="decimal"
+                placeholder="₪"
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value)}
+              />
             )}
           </Field>
           <Field label="תאריך">
-            {(id) => <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}
+            {(id) => (
+              <Input id={id} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            )}
           </Field>
         </div>
-        <Field label="הערה">
-          {(id) => <Input id={id} value={note} placeholder="ביט" onChange={(e) => setNote(e.target.value)} />}
+        <Field label="הערה (לא חובה)">
+          {(id) => (
+            <Input id={id} value={note} placeholder="ביט" onChange={(e) => setNote(e.target.value)} />
+          )}
         </Field>
         {error != null && <ErrorBox error={error} />}
       </div>

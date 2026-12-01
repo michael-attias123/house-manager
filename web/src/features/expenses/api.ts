@@ -125,8 +125,11 @@ export async function fetchSettlements(householdId: string): Promise<Settlement[
 
 export async function addSettlement(
   input: Pick<Settlement, 'household_id' | 'from_user' | 'to_user' | 'amount' | 'settled_on' | 'note'>,
-): Promise<void> {
-  unwrap(await supabase.from('settlements').insert(input))
+): Promise<string> {
+  const row = unwrap(await supabase.from('settlements').insert(input).select('id').single()) as {
+    id: string
+  }
+  return row.id
 }
 
 export async function deleteSettlement(id: string): Promise<void> {
