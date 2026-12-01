@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { RouterProvider } from 'react-router-dom'
 import { isSupabaseConfigured } from '@/lib/supabase'
 import { ErrorBox, Loading } from '@/components/ui/Feedback'
+import { ToastProvider } from '@/components/ui/Toast'
 import { AuthProvider, useAuth } from '@/features/household/AuthProvider'
 import { HouseholdProvider, useMyHouseholdQuery } from '@/features/household/HouseholdProvider'
 import { LoginPage } from '@/features/household/LoginPage'
@@ -14,14 +15,16 @@ const DemoBanner = import.meta.env.VITE_DEMO === '1' ? lazy(() => import('@/demo
 export function App() {
   if (!isSupabaseConfigured) return <SetupNotice />
   return (
-    <AuthProvider>
-      {DemoBanner && (
-        <Suspense fallback={null}>
-          <DemoBanner />
-        </Suspense>
-      )}
-      <AuthGate />
-    </AuthProvider>
+    <ToastProvider>
+      <AuthProvider>
+        {DemoBanner && (
+          <Suspense fallback={null}>
+            <DemoBanner />
+          </Suspense>
+        )}
+        <AuthGate />
+      </AuthProvider>
+    </ToastProvider>
   )
 }
 
