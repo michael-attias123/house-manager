@@ -1,9 +1,11 @@
 // The place form of going-out, shared by its screens and the admin's
 // suggestions tab (features may not import each other's components).
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { SuggestionStatus, Venue } from '@/lib/db-types'
 import { Button } from '@/components/ui/Button'
 import { Chip } from '@/components/ui/Chip'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
+import { Notice } from '@/components/ui/Notice'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { Field, Input } from '@/components/ui/Field'
 import { Segmented } from '@/components/ui/Segmented'
@@ -12,7 +14,12 @@ import type { LocationValue } from '@/features/going-out/hooks'
 import type { FormMode } from '@/features/going-out/lib/draft'
 import { VENUE_KINDS } from '@/features/going-out/lib/kinds'
 import { findSimilar } from '@/features/going-out/lib/search'
-import { venueFields, venueNameOk, type VenueDraft, type VenueFields } from '@/features/going-out/lib/venueDraft'
+import {
+  venueFields,
+  venueNameOk,
+  type VenueDraft,
+  type VenueFields,
+} from '@/features/going-out/lib/venueDraft'
 import { FormNote } from './FormNote'
 
 /** keep: the saved location (editing a place that has one). */
@@ -34,7 +41,16 @@ interface VenueFormProps {
   onPick?: (venue: Venue) => void
 }
 
-export function VenueForm({ mode, venues, location, initial, status, onClose, onSubmit, onPick }: VenueFormProps) {
+export function VenueForm({
+  mode,
+  venues,
+  location,
+  initial,
+  status,
+  onClose,
+  onSubmit,
+  onPick,
+}: VenueFormProps) {
   const [draft, setDraft] = useState(initial)
   const [where, setWhere] = useState<Where>(
     initial.point ? 'keep' : mode === 'create' && location.state === 'granted' ? 'here' : 'none',
@@ -46,6 +62,7 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
   const set = (patch: Partial<VenueDraft>) => setDraft((d) => ({ ...d, ...patch }))
   const editing = mode !== 'create'
   const admin = mode === 'admin'
+  const ids = useId()
 
   const here = location.state === 'granted' ? location.position : null
   const point = where === 'keep' ? initial.point : where === 'here' ? here : null
@@ -55,7 +72,8 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
   function chooseWhere(next: Where) {
     setWhere(next)
     setError(null)
-    if (next === 'here' && location.state !== 'granted' && location.state !== 'asking') location.request()
+    if (next === 'here' && location.state !== 'granted' && location.state !== 'asking')
+      location.request()
   }
 
   async function save() {
@@ -94,31 +112,53 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
         <FormNote mode={mode} status={status} />
 
         <Field label="שם המקום">
-          {(id) => <Input id={id} value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
+          {(id) => (
+            <Input
+              id={id}
+              value={draft.name}
+              maxLength={80}
+              onChange={(e) => set({ name: e.target.value })}
+            />
+          )}
         </Field>
 
         {askAboutSimilar && (
-          <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-            <p>נראה שהמקום כבר קיים: {similar.name}. לבחור אותו?</p>
-            <div className="flex gap-2">
-              {onPick && (
-                <Button size="sm" onClick={() => onPick(similar)}>
-                  לבחור אותו
+          <Notice
+            tone="warning"
+            title="נראה שהמקום כבר קיים"
+            action={
+              <>
+                {onPick && (
+                  <Button size="sm" onClick={() => onPick(similar)}>
+                    לבחור אותו
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDifferent((s) => new Set([...s, similar.id]))}
+                >
+                  זה מקום אחר
                 </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => setDifferent((s) => new Set([...s, similar.id]))}>
-                זה מקום אחר
-              </Button>
-            </div>
-          </div>
+              </>
+            }
+          >
+            {similar.name}. לבחור אותו?
+          </Notice>
         )}
 
         <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">סוג</span>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="סוג המקום">
+          <span id={`${ids}-kind`} className="block text-sm font-medium text-ink-2">
+            סוג
+          </span>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${ids}-kind`}>
             {VENUE_KINDS.map((k) => (
-              <Chip key={k.value} selected={draft.kind === k.value} onClick={() => set({ kind: k.value })}>
-                <span aria-hidden>{k.emoji}</span>
+              <Chip
+                key={k.value}
+                selected={draft.kind === k.value}
+                onClick={() => set({ kind: k.value })}
+              >
+                <EmojiIcon emoji={k.emoji} size={16} />
                 {k.label}
               </Chip>
             ))}
@@ -126,17 +166,25 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
         </div>
 
         <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">מיקום</span>
-          <Segmented<Where> value={where} onChange={chooseWhere} options={whereOptions} />
+          <span id={`${ids}-where`} className="block text-sm font-medium text-ink-2">
+            מיקום
+          </span>
+          <Segmented<Where>
+            role="radiogroup"
+            aria-labelledby={`${ids}-where`}
+            value={where}
+            onChange={chooseWhere}
+            options={whereOptions}
+          />
           {where === 'keep' && initial.point && (
-            <p className="text-xs text-ink-3">
+            <p className="text-xs text-ink-2">
               <span className="num">
                 {initial.point.lat.toFixed(5)}, {initial.point.lng.toFixed(5)}
               </span>
             </p>
           )}
           {where === 'here' && (
-            <p className="text-xs text-ink-3">
+            <p className="text-xs text-ink-2">
               {location.state === 'granted' && 'יישמר המיקום שבו הטלפון נמצא עכשיו.'}
               {(location.state === 'asking' || location.state === 'idle') && 'מאתרים את המיקום…'}
               {location.state === 'denied' && 'אין הרשאת מיקום. אפשר לשמור בלי מיקום.'}
@@ -147,7 +195,14 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
         </div>
 
         <Field label="כתובת (לא חובה)">
-          {(id) => <Input id={id} value={draft.address} maxLength={120} onChange={(e) => set({ address: e.target.value })} />}
+          {(id) => (
+            <Input
+              id={id}
+              value={draft.address}
+              maxLength={120}
+              onChange={(e) => set({ address: e.target.value })}
+            />
+          )}
         </Field>
         <Field label="Instagram (לא חובה)">
           {(id) => (
@@ -165,7 +220,10 @@ export function VenueForm({ mode, venues, location, initial, status, onClose, on
 
         {admin && (
           <>
-            <Field label="שעות פתיחה" hint="בפורמט של OpenStreetMap, למשל: Su-Th 18:00-02:00; Fr 21:00-04:00">
+            <Field
+              label="שעות פתיחה"
+              hint="בפורמט של OpenStreetMap, למשל: Su-Th 18:00-02:00; Fr 21:00-04:00"
+            >
               {(id) => (
                 <Input
                   id={id}

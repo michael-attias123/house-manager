@@ -1,11 +1,31 @@
-import { useState } from 'react'
-import { Check, EyeOff, Pencil, Plus, Star, Trash2 } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import {
+  AtSign,
+  Check,
+  Clock,
+  EyeOff,
+  Globe,
+  MapPin,
+  Navigation,
+  Pencil,
+  Phone,
+  Plus,
+  Star,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react'
 import type { VenueDeal } from '@/lib/db-types'
+import { cn } from '@/lib/cn'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ConfirmButton } from '@/components/ui/ConfirmButton'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
+import { IconTile } from '@/components/ui/IconTile'
+import { Notice } from '@/components/ui/Notice'
 import { Nums } from '@/components/ui/Nums'
+import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Sheet } from '@/components/ui/Sheet'
-import { useAdminDeleteDeal, useAdminHideVenue, useConfirmDeal, useToggleFavorite } from '../hooks'
+import { useConfirmDeal } from '../hooks'
 import { todayHours, weekLines, type DayLine } from '../lib/hours'
 import { dealKind, isPerk, venueKind } from '../lib/kinds'
 import { sheetDeals, type DealView, type VenueItem } from '../lib/rank'
@@ -17,31 +37,46 @@ import { Distance, OpenLabel, openTone } from './Labels'
 
 interface VenueSheetProps {
   item: VenueItem
-  /** Every deal of this place that RLS lets the household see. */
+  /** Every deal of this place that RLS lets the household see (less any on their way out). */
   deals: VenueDeal[]
   now: Date
   /** Shows the admin's edit, delete and hide (useIsAdmin; the server checks again). */
   admin: boolean
   onClose: () => void
   onAddDeal: () => void
+  /** Stars or unstars the place (the page offers "בטל" after unstarring). */
+  onToggleFavorite: () => void
   /** Admin only. */
   onEditDeal: (deal: VenueDeal) => void
+  onDeleteDeal: (deal: VenueDeal) => void
   onEditVenue: () => void
-  /** The place was hidden: it's gone from the lists. */
-  onHidden: () => void
+  onHide: () => void
 }
+
+const linkClass =
+  'rounded-control text-accent-ink underline-offset-4 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 
 /**
  * A place's page: details, navigation and its deals. The household's own
  * suggestions show like the rest; their status and editing are in "ההצעות שלי".
  */
-export function VenueSheet({ item, deals, now, admin, onClose, onAddDeal, onEditDeal, onEditVenue, onHidden }: VenueSheetProps) {
+export function VenueSheet({
+  item,
+  deals,
+  now,
+  admin,
+  onClose,
+  onAddDeal,
+  onToggleFavorite,
+  onEditDeal,
+  onDeleteDeal,
+  onEditVenue,
+  onHide,
+}: VenueSheetProps) {
   const { venue } = item
   const kind = venueKind(venue.kind)
   const point = venuePoint(venue)
   const list = sheetDeals(deals, now)
-  const hide = useAdminHideVenue()
-  const star = useToggleFavorite()
 
   return (
     <Sheet
@@ -56,112 +91,125 @@ export function VenueSheet({ item, deals, now, admin, onClose, onAddDeal, onEdit
       }
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-ink-2">
-            <span aria-hidden>{kind.emoji}</span> {kind.label} · <Distance km={item.distanceKm} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm text-ink-2">
+            <EmojiIcon emoji={kind.emoji} size={18} className="text-ink-3" />
+            <span>
+              {kind.label} · <Distance km={item.distanceKm} />
+            </span>
           </p>
           <Button
             variant="secondary"
-            size="sm"
             aria-pressed={item.favorite}
-            onClick={() => star.mutate({ venueId: venue.id, favorite: !item.favorite })}
+            className={cn('text-sm', item.favorite && 'bg-accent-soft text-accent-ink')}
+            onClick={onToggleFavorite}
           >
-            <Star size={16} className={item.favorite ? 'fill-amber-400 text-amber-500' : undefined} />
+            <Star size={18} className={item.favorite ? 'fill-current' : undefined} />
             {item.favorite ? 'במועדפים' : 'הוספה למועדפים'}
           </Button>
         </div>
-        {star.error && <p className="text-xs text-rose-700 dark:text-rose-300">{star.error.message}</p>}
 
         {admin && (
-          <div className="space-y-1">
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={onEditVenue}>
-                <Pencil size={14} />
-                עריכת המקום
-              </Button>
-              <ConfirmButton
-                variant="ghost"
-                size="sm"
-                confirmLabel="להסתיר מכולם?"
-                disabled={hide.isPending}
-                onConfirm={() => hide.mutate({ id: venue.id, hidden: true }, { onSuccess: onHidden })}
-              >
-                <EyeOff size={14} />
-                הסתרת המקום
-              </ConfirmButton>
-            </div>
-            {hide.error && <p className="text-xs text-rose-700 dark:text-rose-300">{hide.error.message}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={onEditVenue}>
+              <Pencil size={14} />
+              עריכת המקום
+            </Button>
+            <ConfirmButton
+              variant="ghost"
+              size="sm"
+              confirmLabel="להסתיר מכולם?"
+              onConfirm={onHide}
+            >
+              <EyeOff size={14} />
+              הסתרת המקום
+            </ConfirmButton>
           </div>
         )}
 
-        <ul className="space-y-2 text-sm">
+        <ul className="space-y-1 text-sm">
           <HoursRow hours={venue.opening_hours} item={item} now={now} />
           {venue.address && (
-            <li className="flex gap-2">
-              <span aria-hidden>📍</span>
-              <span>{venue.address}</span>
-            </li>
+            <Detail icon={MapPin}>
+              <Nums text={venue.address} />
+            </Detail>
           )}
-          {(venue.website || venue.phone || venue.instagram) && (
-            <li className="flex flex-wrap gap-x-4 gap-y-1">
-              {venue.website && (
-                <a href={websiteUrl(venue.website)} target="_blank" rel="noreferrer" className="text-brand-700 dark:text-brand-200">
-                  🌐 אתר
-                </a>
-              )}
-              {venue.phone && (
-                <a href={`tel:${venue.phone.replace(/[^\d+]/g, '')}`} className="text-brand-700 dark:text-brand-200">
-                  ☎️ <span className="num">{venue.phone}</span>
-                </a>
-              )}
-              {venue.instagram && (
-                <a href={instagramUrl(venue.instagram)} target="_blank" rel="noreferrer" className="text-brand-700 dark:text-brand-200">
-                  Instagram
-                </a>
-              )}
-            </li>
+          {venue.phone && (
+            <Detail icon={Phone}>
+              <a href={`tel:${venue.phone.replace(/[^\d+]/g, '')}`} className={linkClass}>
+                <span className="num">{venue.phone}</span>
+              </a>
+            </Detail>
+          )}
+          {venue.website && (
+            <Detail icon={Globe}>
+              <a
+                href={websiteUrl(venue.website)}
+                target="_blank"
+                rel="noreferrer"
+                className={linkClass}
+              >
+                אתר המקום
+              </a>
+            </Detail>
+          )}
+          {venue.instagram && (
+            <Detail icon={AtSign}>
+              <a
+                href={instagramUrl(venue.instagram)}
+                target="_blank"
+                rel="noreferrer"
+                className={linkClass}
+              >
+                Instagram
+              </a>
+            </Detail>
           )}
         </ul>
 
         {point && (
           <div className="flex gap-2">
-            <a
-              href={wazeUrl(point)}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-10 flex-1 items-center justify-center rounded-xl bg-surface-2 text-sm font-medium"
-            >
-              Waze
-            </a>
-            <a
-              href={mapsUrl(point)}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-10 flex-1 items-center justify-center rounded-xl bg-surface-2 text-sm font-medium"
-            >
-              מפות
-            </a>
+            <NavLink href={wazeUrl(point)}>Waze</NavLink>
+            <NavLink href={mapsUrl(point)}>מפות</NavLink>
           </div>
         )}
 
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold text-ink-2">דילים</h3>
+        <section aria-labelledby="venue-deals">
+          <SectionHeader
+            as="h3"
+            headingId="venue-deals"
+            title="דילים"
+            count={list.length || undefined}
+            className="pt-0"
+          />
           {list.length === 0 ? (
-            <p className="text-sm text-ink-3">עוד אין כאן דילים. אפשר להוסיף דיל שמכירים.</p>
+            <p className="px-1 text-sm text-ink-2">עוד אין כאן דילים. אפשר להוסיף דיל שמכירים.</p>
           ) : (
-            <ul className="divide-y divide-line rounded-2xl border border-line">
+            <ul className="divide-y divide-line overflow-hidden rounded-card border border-line">
               {list.map((view) => (
-                <DealRow key={view.deal.id} view={view} now={now} admin={admin} onEdit={() => onEditDeal(view.deal)} />
+                <DealRow
+                  key={view.deal.id}
+                  view={view}
+                  now={now}
+                  admin={admin}
+                  onEdit={() => onEditDeal(view.deal)}
+                  onDelete={() => onDeleteDeal(view.deal)}
+                />
               ))}
             </ul>
           )}
         </section>
 
-        <p className="text-xs text-ink-3">
+        <p className="text-xs text-ink-2">
           {venue.source === 'osm' ? (
             <>
               פרטי המקום מ־
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">
+              <a
+                href="https://www.openstreetmap.org/copyright"
+                target="_blank"
+                rel="noreferrer"
+                className={linkClass}
+              >
                 OpenStreetMap
               </a>
               . הדילים נכתבים על ידי משתמשי האפליקציה.
@@ -176,6 +224,30 @@ export function VenueSheet({ item, deals, now, admin, onClose, onAddDeal, onEdit
         </p>
       </div>
     </Sheet>
+  )
+}
+
+/** One line of the details: a drawn icon and its text, 44px tall. */
+function Detail({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <li className="flex min-h-11 items-center gap-3">
+      <Icon size={18} className="shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0 flex-1">{children}</span>
+    </li>
+  )
+}
+
+function NavLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="flex h-11 flex-1 items-center justify-center gap-2 rounded-control bg-surface-2 text-sm font-medium text-ink outline-none transition-colors duration-(--dur-fast) hover:bg-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    >
+      <Navigation size={16} className="text-ink-2" aria-hidden />
+      {children}
+    </a>
   )
 }
 
@@ -194,21 +266,23 @@ function HoursRow({ hours, item, now }: { hours: string | null; item: VenueItem;
   const today = todayHours(hours, now)
   const week = weekLines(hours)
   return (
-    <li className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-2">
-        <span aria-hidden>🕒</span>
-        <span className={openTone(item.open)}>
-          <OpenLabel open={item.open} now={now} />
-        </span>
-        {today && (
-          <span className="text-ink-2">
-            · היום <DayHours line={today} />
+    <li>
+      <div className="flex min-h-11 items-center gap-3">
+        <Clock size={18} className="shrink-0 text-ink-3" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className={openTone(item.open)}>
+            <OpenLabel open={item.open} now={now} />
           </span>
-        )}
+          {today && (
+            <span className="text-ink-2">
+              {' · '}היום <DayHours line={today} />
+            </span>
+          )}
+        </span>
         {hours && (
           <button
             type="button"
-            className="text-brand-700 dark:text-brand-200"
+            className={cn(linkClass, 'min-h-11 shrink-0 px-1')}
             aria-expanded={expanded}
             onClick={() => setExpanded((e) => !e)}
           >
@@ -217,7 +291,7 @@ function HoursRow({ hours, item, now }: { hours: string | null; item: VenueItem;
         )}
       </div>
       {expanded && hours && (
-        <div className="space-y-1 rounded-xl bg-surface-2 p-3 text-xs text-ink-2">
+        <div className="ms-7.5 space-y-1 rounded-control bg-surface-2 p-3 text-xs text-ink-2">
           {week && (
             <ul className="space-y-0.5">
               {week.map((line) => (
@@ -230,7 +304,7 @@ function HoursRow({ hours, item, now }: { hours: string | null; item: VenueItem;
               ))}
             </ul>
           )}
-          <p dir="ltr" className="text-start font-mono break-all text-ink-3">
+          <p dir="ltr" className="text-start font-mono break-all text-ink-2">
             {hours}
           </p>
         </div>
@@ -239,21 +313,35 @@ function HoursRow({ hours, item, now }: { hours: string | null; item: VenueItem;
   )
 }
 
-function DealRow({ view, now, admin, onEdit }: { view: DealView; now: Date; admin: boolean; onEdit: () => void }) {
+function DealRow({
+  view,
+  now,
+  admin,
+  onEdit,
+  onDelete,
+}: {
+  view: DealView
+  now: Date
+  admin: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
   const { deal, window } = view
   const confirm = useConfirmDeal()
-  const remove = useAdminDeleteDeal()
   const approved = deal.status === 'approved'
   const on = window.state === 'active'
+  const kind = dealKind(deal.kind)
 
   return (
-    <li className="space-y-1.5 p-3 text-sm">
-      <div className="flex items-start gap-2">
-        <span aria-hidden>{dealKind(deal.kind).emoji}</span>
+    <li className="space-y-2 p-3 text-sm">
+      <div className="flex items-start gap-3">
+        <IconTile size="sm" tone={on && !isPerk(deal) ? 'positive' : 'neutral'} label={kind.label}>
+          <EmojiIcon emoji={kind.emoji} size={16} />
+        </IconTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{deal.title}</span>
-            {on && !isPerk(deal) && <span className="text-xs text-brand-700 dark:text-brand-200">עכשיו</span>}
+            <span className="font-medium text-ink">{deal.title}</span>
+            {on && !isPerk(deal) && <Badge tone="positive">עכשיו</Badge>}
           </div>
           <p className="text-ink-2">
             <Nums text={dealSchedule(deal)} />
@@ -264,39 +352,33 @@ function DealRow({ view, now, admin, onEdit }: { view: DealView; now: Date; admi
 
       {/* "עדיין בתוקף?" is for deals everyone sees. */}
       {approved && (
-        <div className="flex flex-wrap items-center gap-2 ps-6 text-xs text-ink-3">
+        <div className="flex flex-wrap items-center gap-2 ps-11 text-xs text-ink-2">
           <span>{confirmedLabel(deal, now)}</span>
           {canConfirm(deal, now) && (
             <Button variant="secondary" size="sm" onClick={() => confirm.mutate(deal.id)}>
               עדיין בתוקף? <Check size={14} />
             </Button>
           )}
-          {isStale(deal, now) && (
-            <p className="w-full text-amber-800 dark:text-amber-300">לא אומת מזמן, כדאי לבדוק לפני שיוצאים</p>
-          )}
         </div>
       )}
+      {approved && isStale(deal, now) && (
+        <Notice tone="warning" className="ms-11 p-2.5 text-xs">
+          לא אומת מזמן, כדאי לבדוק לפני שיוצאים
+        </Notice>
+      )}
       {admin && (
-        <div className="flex gap-2 ps-6">
+        <div className="flex gap-2 ps-11">
           <Button variant="ghost" size="sm" onClick={onEdit}>
             <Pencil size={14} />
             עריכה
           </Button>
-          <ConfirmButton
-            variant="ghost"
-            size="sm"
-            confirmLabel="למחוק לכולם?"
-            disabled={remove.isPending}
-            onConfirm={() => remove.mutate(deal.id)}
-          >
+          <ConfirmButton variant="ghost" size="sm" confirmLabel="למחוק לכולם?" onConfirm={onDelete}>
             <Trash2 size={14} />
             מחיקה
           </ConfirmButton>
         </div>
       )}
-      {(confirm.error || remove.error) && (
-        <p className="ps-6 text-xs text-rose-700 dark:text-rose-300">{(confirm.error ?? remove.error)?.message}</p>
-      )}
+      {confirm.error && <p className="ps-11 text-xs text-negative">{confirm.error.message}</p>}
     </li>
   )
 }

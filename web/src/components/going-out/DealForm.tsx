@@ -1,6 +1,6 @@
 // The deal form of going-out, shared by its screens and the admin's
 // suggestions tab (features may not import each other's components).
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Plus, Sparkles } from 'lucide-react'
 import type { SuggestionStatus, Venue } from '@/lib/db-types'
 import { WEEKDAY_LABELS } from '@/lib/dates'
@@ -53,7 +53,7 @@ export const DRAFT_ERRORS: Record<DraftError, ReactNode> = {
 
 function FieldError({ error }: { error: DraftError | undefined }) {
   if (!error) return null
-  return <p className="text-sm text-rose-700 dark:text-rose-300">{DRAFT_ERRORS[error]}</p>
+  return <p className="text-sm text-negative">{DRAFT_ERRORS[error]}</p>
 }
 
 interface DealFormProps {
@@ -75,19 +75,35 @@ interface DealFormProps {
   onImport?: () => void
 }
 
-export function DealForm({ mode, venues, initial, status, place, onClose, onSubmit, onAddVenue, onImport }: DealFormProps) {
+export function DealForm({
+  mode,
+  venues,
+  initial,
+  status,
+  place,
+  onClose,
+  onSubmit,
+  onAddVenue,
+  onImport,
+}: DealFormProps) {
   const [draft, setDraft] = useState(initial)
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const today = jerusalemClock(new Date()).day
   const errors = checked ? validateDraft(draft, today) : {}
-  const venue = venues.find((v) => v.id === draft.venueId) ?? (draft.venueId != null ? place : undefined)
+  const venue =
+    venues.find((v) => v.id === draft.venueId) ?? (draft.venueId != null ? place : undefined)
   const editing = mode !== 'create'
   const set = (patch: Partial<DealDraft>) => setDraft((d) => ({ ...d, ...patch }))
+  const ids = useId()
 
   const toggleDay = (day: number) =>
-    set({ weekdays: draft.weekdays.includes(day) ? draft.weekdays.filter((d) => d !== day) : [...draft.weekdays, day] })
+    set({
+      weekdays: draft.weekdays.includes(day)
+        ? draft.weekdays.filter((d) => d !== day)
+        : [...draft.weekdays, day],
+    })
 
   async function save() {
     setChecked(true)
@@ -123,16 +139,19 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
           <button
             type="button"
             onClick={onImport}
-            className="flex w-full items-center gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-start text-sm text-ink-2 active:bg-line"
+            className="flex min-h-11 w-full items-center gap-2 rounded-control bg-surface-2 px-3 py-2.5 text-start text-sm text-ink-2 outline-none transition-colors duration-(--dur-fast) hover:bg-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
-            <Sparkles size={16} className="shrink-0 text-brand-700 dark:text-brand-200" />
+            <Sparkles size={16} className="shrink-0 text-accent-ink" aria-hidden />
             <span>
-              יש צילום מסך או פוסט עם דילים? <span className="font-medium text-ink">ייבוא עם AI</span>
+              יש צילום מסך או פוסט עם דילים?{' '}
+              <span className="font-medium text-ink">ייבוא עם AI</span>
             </span>
           </button>
         )}
-        <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">מקום</span>
+        <div className="space-y-1.5" role="group" aria-labelledby={`${ids}-venue`}>
+          <span id={`${ids}-venue`} className="block text-sm font-medium text-ink-2">
+            מקום
+          </span>
           <VenuePicker
             venues={venues}
             venue={venue}
@@ -141,7 +160,12 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
             footer={
               onAddVenue &&
               ((query) => (
-                <Button variant="ghost" size="sm" className="px-1" onClick={() => onAddVenue(draft, query)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="px-1"
+                  onClick={() => onAddVenue(draft, query)}
+                >
                   <Plus size={14} />
                   המקום לא ברשימה? הוספת מקום
                 </Button>
@@ -159,7 +183,9 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
                 value={draft.title}
                 maxLength={TITLE_MAX}
                 onChange={(e) => set({ title: e.target.value })}
-                placeholder={draft.kind === 'member_card' ? 'למשל: 10% הנחה בכרטיס חבר' : 'למשל: יין ללא תחתית'}
+                placeholder={
+                  draft.kind === 'member_card' ? 'למשל: 10% הנחה בכרטיס חבר' : 'למשל: יין ללא תחתית'
+                }
               />
               <FieldError error={errors.title} />
             </>
@@ -167,25 +193,34 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
         </Field>
 
         <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">סוג</span>
+          <span id={`${ids}-kind`} className="block text-sm font-medium text-ink-2">
+            סוג
+          </span>
           <Segmented
+            role="radiogroup"
+            aria-labelledby={`${ids}-kind`}
+            className="flex-wrap"
             value={draft.kind}
             // A card discount usually holds every day, all opening hours.
-            onChange={(kind) => set(kind === 'member_card' ? { kind, weekdays: [], allHours: true } : { kind })}
+            onChange={(kind) =>
+              set(kind === 'member_card' ? { kind, weekdays: [], allHours: true } : { kind })
+            }
             options={DEAL_KINDS.map((k) => ({ value: k.value, label: k.label }))}
           />
           {draft.kind === 'member_card' && (
-            <p className="text-xs text-ink-3">
-              הנחה למחזיקי כרטיס חבר (מועדון חבר של משרתי הקבע). מופיע על המקום, לא ב״עכשיו״. כדאי לבדוק את התנאים
-              באתר המועדון.
+            <p className="text-xs text-ink-2">
+              הנחה למחזיקי כרטיס חבר (מועדון חבר של משרתי הקבע). מופיע על המקום, לא ב״עכשיו״. כדאי
+              לבדוק את התנאים באתר המועדון.
             </p>
           )}
         </div>
 
         {draft.kind !== 'event' && (
           <div className="space-y-1.5">
-            <span className="block text-sm font-medium text-ink-2">ימים</span>
-            <div className="flex flex-wrap gap-1">
+            <span id={`${ids}-days`} className="block text-sm font-medium text-ink-2">
+              ימים
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby={`${ids}-days`}>
               {(draft.kind === 'happy_hour' || draft.kind === 'member_card') && (
                 <Chip selected={draft.weekdays.length === 0} onClick={() => set({ weekdays: [] })}>
                   כל יום
@@ -196,7 +231,7 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
                   key={label}
                   selected={draft.weekdays.includes(day)}
                   onClick={() => toggleDay(day)}
-                  className="w-9 justify-center px-0"
+                  className="w-10 justify-center px-0"
                 >
                   {label}
                 </Chip>
@@ -206,8 +241,10 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <span className="block text-sm font-medium text-ink-2">שעות</span>
+        <div className="space-y-1.5" role="group" aria-labelledby={`${ids}-hours`}>
+          <span id={`${ids}-hours`} className="block text-sm font-medium text-ink-2">
+            שעות
+          </span>
           <Chip selected={draft.allHours} onClick={() => set({ allHours: !draft.allHours })}>
             כל שעות הפתיחה
           </Chip>
@@ -224,7 +261,10 @@ export function DealForm({ mode, venues, initial, status, place, onClose, onSubm
                   />
                 )}
               </Field>
-              <Field label="עד" hint={crossesMidnight(draft.startsAt, draft.endsAt) ? 'עד למחרת' : undefined}>
+              <Field
+                label="עד"
+                hint={crossesMidnight(draft.startsAt, draft.endsAt) ? 'עד למחרת' : undefined}
+              >
                 {(id) => (
                   <Input
                     id={id}
