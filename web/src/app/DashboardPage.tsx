@@ -1,26 +1,17 @@
 import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { useHousehold } from '@/features/household/HouseholdProvider'
-import { dashboardWidgets } from './features'
+import { homeSections } from './features'
+import { TodaySection } from './home/TodaySection'
 
-const WIDGETS = dashboardWidgets()
+const SECTIONS = homeSections(TodaySection)
 
-function greeting(hour: number) {
-  if (hour < 5) return 'לילה טוב'
-  if (hour < 12) return 'בוקר טוב'
-  if (hour < 17) return 'צהריים טובים'
-  if (hour < 21) return 'ערב טוב'
-  return 'לילה טוב'
-}
-
+/**
+ * Home: who owes whom in one sentence, what is due today (ticked in place),
+ * the shopping list, then the quieter cards. The title row is the layout's.
+ */
 export function DashboardPage() {
-  const { me } = useHousehold()
   return (
-    <div className="space-y-3">
-      <p className="text-ink-2">
-        {greeting(new Date().getHours())}
-        {me ? `, ${me.display_name}` : ''} 👋
-      </p>
-      {WIDGETS.map(({ id, Widget }) => (
+    <div className="space-y-2">
+      {SECTIONS.map(({ id, Widget }) => (
         <ErrorBoundary key={id}>
           <Widget />
         </ErrorBoundary>

@@ -21,8 +21,8 @@ export const goingOutFeature: FeatureDefinition = {
       handle: { title: 'ההצעות שלי' } satisfies RouteHandle,
     },
   ],
-  // Checked on the way out, so one tap from anywhere; the last bar slot before "עוד".
-  nav: { placement: 'primary', order: 40, label: 'יוצאים' },
+  // First on the "עוד" page: the bar keeps the five daily slots.
+  nav: { placement: 'more', order: 5 },
   Widget: GoingOutWidget,
   // After the shopping list (20) and the bills (30).
   widgetOrder: 35,

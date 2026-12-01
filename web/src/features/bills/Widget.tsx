@@ -19,7 +19,7 @@ export function BillsWidget() {
   return (
     <Card className="space-y-1 p-0">
       <Link to="/bills" className="flex items-center gap-2 px-4 pt-4">
-        <Receipt size={18} className="text-brand-700" />
+        <Receipt size={18} className="text-accent-ink" />
         <h2 className="flex-1 font-semibold">חשבונות קרובים</h2>
       </Link>
       {upcoming.length === 0 ? (

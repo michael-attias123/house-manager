@@ -1,7 +1,9 @@
-import { useMemo, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { Martini } from 'lucide-react'
+import { useId, useMemo, type ReactNode } from 'react'
 import { Card } from '@/components/ui/Card'
+import { ForwardIcon } from '@/components/ui/Chevrons'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
+import { IconTile } from '@/components/ui/IconTile'
+import { SectionAction, SectionHeader } from '@/components/ui/SectionHeader'
 import { DealWhen, Distance } from './components/Labels'
 import { useDeals, useLocation, useNow, useVenues } from './hooks'
 import { venueKind } from './lib/kinds'
@@ -17,44 +19,62 @@ export function GoingOutWidget() {
   const deals = useDeals()
   const location = useLocation()
   const now = useNow()
+  const headingId = useId()
   const summary = useMemo(
     () => tonight(venues.data ?? [], deals.data ?? [], location.origin, now),
     [venues.data, deals.data, location.origin, now],
   )
   const { active, later, pick } = summary
+  const loading = venues.isPending || deals.isPending
 
   return (
-    <Link to="/going-out" className="block">
-      <Card className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Martini size={18} className="text-brand-700" />
-          <h2 className="flex-1 font-semibold">הערב בבאר שבע</h2>
-        </div>
-        {!pick ? (
-          <p className="text-sm text-ink-3">אין דילים להערב. אפשר להוסיף אחד</p>
+    <section aria-labelledby={headingId}>
+      <SectionHeader
+        title="הערב בבאר שבע"
+        headingId={headingId}
+        action={
+          <SectionAction to="/going-out">
+            למקומות
+            <ForwardIcon size={16} />
+          </SectionAction>
+        }
+      />
+      <Card className="min-h-18 space-y-2 py-3 text-sm">
+        {loading ? (
+          <div aria-hidden className="space-y-2 py-1">
+            <div className="h-3.5 w-1/2 rounded bg-surface-2 motion-safe:animate-pulse" />
+            <div className="h-3.5 w-3/4 rounded bg-surface-2 motion-safe:animate-pulse" />
+          </div>
+        ) : !pick ? (
+          <p className="leading-6 text-ink-2">אין דילים להערב. אפשר להוסיף אחד בעמוד המקומות.</p>
         ) : (
           <>
             {(active > 0 || later > 0) && (
-              <p className="text-sm text-ink-2">
+              <p className="text-ink-2">
                 {active > 0 && count(active, 'דיל אחד פעיל עכשיו', (n) => <>{n} דילים פעילים עכשיו</>)}
                 {active > 0 && later > 0 && ' · '}
                 {later > 0 && count(later, 'אחד בהמשך הערב', (n) => <>{n} בהמשך הערב</>)}
               </p>
             )}
-            <p className="truncate text-sm">
-              <span aria-hidden>{venueKind(pick.venue.kind).emoji}</span> <span className="font-medium">{pick.venue.name}</span>
-              {' · '}
-              {pick.deal.title}
-              {' · '}
-              {pick.window.state === 'active' ? (
-                <Distance km={pick.distanceKm} />
-              ) : (
-                <DealWhen deal={pick.deal} window={pick.window} />
-              )}
-            </p>
+            <div className="flex items-center gap-3">
+              <IconTile size="sm" icon={<EmojiIcon emoji={venueKind(pick.venue.kind).emoji} size={16} />} />
+              <p className="min-w-0 flex-1 truncate">
+                <span className="font-medium text-ink">{pick.venue.name}</span>
+                <span className="text-ink-2">
+                  {' · '}
+                  {pick.deal.title}
+                  {' · '}
+                  {pick.window.state === 'active' ? (
+                    <Distance km={pick.distanceKm} />
+                  ) : (
+                    <DealWhen deal={pick.deal} window={pick.window} />
+                  )}
+                </span>
+              </p>
+            </div>
           </>
         )}
       </Card>
-    </Link>
+    </section>
   )
 }

@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { Wallet } from 'lucide-react'
 import { adminFeature } from '@/features/admin'
@@ -24,7 +25,6 @@ export const FEATURES: FeatureDefinition[] = [
   billsFeature,
   choresFeature,
   pricesFeature,
-  // Before insights: both are "more" order 20, and the list order breaks the tie.
   goingOutFeature,
   insightsFeature,
   householdFeature,
@@ -80,6 +80,28 @@ export function dashboardWidgets(features: FeatureDefinition[] = FEATURES) {
     .filter((f) => f.Widget)
     .sort((a, b) => (a.widgetOrder ?? 50) - (b.widgetOrder ?? 50))
     .map((f) => ({ id: f.id, Widget: f.Widget! }))
+}
+
+/** On home these are covered by the "היום" section (app/home/TodaySection), not by their own cards. */
+export const TODAY_FEATURES: readonly string[] = ['bills', 'chores']
+
+/** Home leads with these, in this order: the balance, today, the shopping list. */
+const HOME_LEAD = ['expenses', 'today', 'shopping']
+
+/**
+ * The home page's sections: the balance, "היום" (`Today`), the shopping list,
+ * then the other widgets by `widgetOrder`.
+ */
+export function homeSections(
+  Today: ComponentType,
+  features: FeatureDefinition[] = FEATURES,
+): { id: string; Widget: ComponentType }[] {
+  const widgets = [
+    ...dashboardWidgets(features).filter((w) => !TODAY_FEATURES.includes(w.id)),
+    { id: 'today', Widget: Today },
+  ]
+  const lead = HOME_LEAD.flatMap((id) => widgets.filter((w) => w.id === id))
+  return [...lead, ...widgets.filter((w) => !HOME_LEAD.includes(w.id))]
 }
 
 export function featureForPath(pathname: string, features: FeatureDefinition[] = FEATURES) {

@@ -15,12 +15,12 @@ export function ChoresWidget() {
   return (
     <Card className="space-y-1 p-0">
       <Link to="/chores" className="flex items-center gap-2 px-4 pt-4">
-        <ListChecks size={18} className="text-brand-700" />
+        <ListChecks size={18} className="text-accent-ink" />
         <h2 className="flex-1 font-semibold">מטלות להיום</h2>
         <span className="num text-sm text-ink-2">{due.length}</span>
       </Link>
       {due.length === 0 ? (
-        <p className="px-4 pb-4 text-sm text-ink-3">הכל בוצע להיום ✨</p>
+        <p className="px-4 pb-4 text-sm text-ink-3">הכל בוצע להיום</p>
       ) : (
         <ul className="divide-y divide-line">
           {due.slice(0, 5).map((chore) => (
