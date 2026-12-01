@@ -37,11 +37,35 @@ export async function archiveChore(id: string): Promise<void> {
   unwrap(await supabase.from('chores').update({ active: false }).eq('id', id))
 }
 
-export async function completeChore(chore: Chore, update: ChoreUpdate, doneBy: string, doneOn: ISODate) {
-  unwrap(
+/** Undoes archiveChore. */
+export async function restoreChore(id: string): Promise<void> {
+  unwrap(await supabase.from('chores').update({ active: true }).eq('id', id))
+}
+
+/** Records a completion and moves the chore on; returns the completion's id (for undo). */
+export async function completeChore(
+  chore: Chore,
+  update: ChoreUpdate,
+  doneBy: string,
+  doneOn: ISODate,
+): Promise<string> {
+  const row = unwrap(
     await supabase
       .from('chore_completions')
-      .insert({ chore_id: chore.id, household_id: chore.household_id, done_by: doneBy, done_on: doneOn }),
-  )
+      .insert({ chore_id: chore.id, household_id: chore.household_id, done_by: doneBy, done_on: doneOn })
+      .select('id')
+      .single(),
+  ) as { id: string }
   unwrap(await supabase.from('chores').update(update).eq('id', chore.id))
+  return row.id
+}
+
+/** Undoes completeChore: removes the completion and puts the chore back as it was. */
+export async function undoCompletion(
+  choreId: string,
+  completionId: string,
+  previous: ChoreUpdate,
+): Promise<void> {
+  unwrap(await supabase.from('chore_completions').delete().eq('id', completionId))
+  unwrap(await supabase.from('chores').update(previous).eq('id', choreId))
 }

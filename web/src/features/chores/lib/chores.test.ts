@@ -1,5 +1,12 @@
 import type { Chore, ChoreCompletion } from '@/lib/db-types'
-import { completionCounts, completionUpdate, recurrenceLabel } from './chores'
+import {
+  bucketTone,
+  completionCounts,
+  completionUpdate,
+  groupByBucket,
+  recurrenceLabel,
+  stateBeforeCompletion,
+} from './chores'
 
 const members = [{ user_id: 'a' }, { user_id: 'b' }]
 const base: Chore = {
@@ -49,5 +56,34 @@ describe('chores helpers', () => {
       { done_by: 'b', done_on: '2026-09-30' },
     ] as ChoreCompletion[]
     expect(completionCounts(completions, '2026-10')).toEqual({ a: 2, b: 1 })
+  })
+})
+
+describe('grouping and undo', () => {
+  it('groups chores by due bucket in order, leaving out empty ones', () => {
+    const chores = [
+      { next_due: '2026-10-30' },
+      { next_due: '2026-10-17' },
+      { next_due: '2026-10-15' },
+      { next_due: '2026-10-16' },
+    ]
+    expect(groupByBucket(chores, '2026-10-17')).toEqual([
+      { bucket: 'overdue', chores: [{ next_due: '2026-10-15' }, { next_due: '2026-10-16' }] },
+      { bucket: 'today', chores: [{ next_due: '2026-10-17' }] },
+      { bucket: 'later', chores: [{ next_due: '2026-10-30' }] },
+    ])
+  })
+
+  it('gives overdue and today their own tone', () => {
+    expect(bucketTone('overdue')).toBe('negative')
+    expect(bucketTone('today')).toBe('accent')
+    expect(bucketTone('week')).toBe('neutral')
+  })
+
+  it('undoes a completion back to the state before it', () => {
+    const update = completionUpdate(base, members, 'a', '2026-10-17')
+    const after = { ...base, ...update }
+    expect(after).not.toEqual(base)
+    expect({ ...after, ...stateBeforeCompletion(base) }).toEqual(base)
   })
 })
