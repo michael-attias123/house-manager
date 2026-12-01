@@ -30,7 +30,11 @@ export function OpenLabel({ open, now }: { open: OpenState; now: Date }) {
     if (!open.opensAt) return <>סגור</>
     const days = open.opensInDays ?? 0
     const when =
-      days === 0 ? '' : days === 1 ? 'מחר ' : `ביום ${WEEKDAY_LABELS[(jerusalemClock(now).weekday + days) % 7]} `
+      days === 0
+        ? ''
+        : days === 1
+          ? 'מחר '
+          : `ביום ${WEEKDAY_LABELS[(jerusalemClock(now).weekday + days) % 7]} `
     return (
       <>
         סגור · נפתח {when}
@@ -42,7 +46,7 @@ export function OpenLabel({ open, now }: { open: OpenState; now: Date }) {
 }
 
 export const openTone = (open: OpenState) =>
-  open.state === 'open' ? 'text-brand-700 dark:text-brand-200' : 'text-ink-3'
+  open.state === 'open' ? 'text-positive' : 'text-ink-2'
 
 /** The days a deal runs: "א׳ ג׳ ה׳" / "כל יום", or an event's date. */
 export function DealDays({ deal }: { deal: Pick<VenueDeal, 'kind' | 'weekdays' | 'valid_from'> }) {

@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
+import { Lock } from 'lucide-react'
 import { EmptyState, Loading } from '@/components/ui/Feedback'
 import { Segmented } from '@/components/ui/Segmented'
 import { AllowedEmails } from './components/AllowedEmails'
@@ -29,23 +30,27 @@ export function AdminPage() {
   if (isAdmin.isPending) return <Loading />
   if (!isAdmin.data) {
     return (
-      <EmptyState icon="🔒" title="המסך זמין רק עם הרשאת ניהול">
+      <EmptyState icon={Lock} tone="neutral" title="המסך זמין רק עם הרשאת ניהול">
         את ההרשאה נותנים ב-Supabase, לפי ההוראות ב-<span className="num">docs/setup.md</span>.
       </EmptyState>
     )
   }
 
   const waiting = suggestions.data?.length ?? 0
-  const tabs = TABS.map((t) => (t.value === 'suggestions' && waiting > 0 ? { ...t, label: `${t.label} (${waiting})` } : t))
+  const tabs = TABS.map((t) =>
+    t.value === 'suggestions' && waiting > 0 ? { ...t, label: `${t.label} (${waiting})` } : t,
+  )
 
   return (
     <div className="space-y-4">
-      {/* Five tabs, one with a count: narrower padding keeps each on one line on a phone. */}
+      {/* Five options, one with a count: three to a row on a phone, all five in one row from 420px. */}
       <Segmented
+        role="radiogroup"
+        aria-label="חלקי הניהול"
         value={tab}
         onChange={(value) => setParams({ tab: value }, { replace: true })}
         options={tabs}
-        className="[&>button]:px-2 [&>button]:whitespace-nowrap"
+        className="grid grid-cols-3 gap-1 min-[420px]:grid-cols-5 [&>button]:px-1.5 [&>button]:whitespace-nowrap"
       />
       {tab === 'emails' && <AllowedEmails />}
       {tab === 'households' && <Households />}

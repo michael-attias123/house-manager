@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Venue, VenueDeal } from '@/lib/db-types'
 import { useRealtimeInvalidate } from '@/lib/realtime'
+import { useToast } from '@/components/ui/Toast'
 import { useHousehold } from '@/features/household/HouseholdProvider'
 import { adminKeys } from '@/features/admin/hooks'
 import {
@@ -27,6 +28,7 @@ import {
 } from './api'
 import type { DealFields } from './lib/draft'
 import { BEER_SHEVA, inBeerSheva, type LatLng } from './lib/geo'
+import { deferred, UNDO_TOAST_MS } from './lib/undo'
 import { memberVenueFields, type VenueFields } from './lib/venueDraft'
 
 const DEMO = import.meta.env.VITE_DEMO === '1'
@@ -98,7 +100,9 @@ export function useToggleFavorite() {
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<number[]>(key)
       queryClient.setQueryData<number[]>(key, (ids = []) =>
-        favorite ? [...ids.filter((id) => id !== venueId), venueId] : ids.filter((id) => id !== venueId),
+        favorite
+          ? [...ids.filter((id) => id !== venueId), venueId]
+          : ids.filter((id) => id !== venueId),
       )
       return { previous }
     },
@@ -154,7 +158,15 @@ export function useImportDeals() {
   return useMutation({
     mutationFn: async ({ deals, approve }: { deals: DealFields[]; approve: boolean }) => {
       if (approve) await adminAddDeals(deals)
-      else await addDeals(deals.map((d) => ({ ...d, id: crypto.randomUUID(), household_id: household.id, created_by: user.id })))
+      else
+        await addDeals(
+          deals.map((d) => ({
+            ...d,
+            id: crypto.randomUUID(),
+            household_id: household.id,
+            created_by: user.id,
+          })),
+        )
     },
     onSettled: invalidate,
   })
@@ -201,7 +213,8 @@ export function useDeleteDeal() {
 export function useConfirmDeal() {
   return useOptimisticDeals<string>(
     (id) => confirmDeal(id),
-    (deals, id) => deals.map((d) => (d.id === id ? { ...d, last_confirmed_at: new Date().toISOString() } : d)),
+    (deals, id) =>
+      deals.map((d) => (d.id === id ? { ...d, last_confirmed_at: new Date().toISOString() } : d)),
   )
 }
 
@@ -239,11 +252,15 @@ export function useDeleteVenue() {
 // Admin only (useIsAdmin decides what to show; the server checks again).
 
 export function useAdminUpdateDeal() {
-  return useEdit(({ id, fields }: { id: string; fields: DealFields }) => adminUpdateDeal(id, fields))
+  return useEdit(({ id, fields }: { id: string; fields: DealFields }) =>
+    adminUpdateDeal(id, fields),
+  )
 }
 
 export function useAdminUpdateVenue() {
-  return useEdit(({ id, fields }: { id: number; fields: VenueFields }) => adminUpdateVenue(id, fields))
+  return useEdit(({ id, fields }: { id: number; fields: VenueFields }) =>
+    adminUpdateVenue(id, fields),
+  )
 }
 
 export function useAdminDeleteDeal() {
@@ -291,7 +308,9 @@ const REFRESH_MS = 2 * 60_000
  * already granted. The demo stands at the city center.
  */
 export function useLocation(): LocationValue {
-  const [fix, setFix] = useState<Fix>(() => (DEMO ? DEMO_FIX : (lastFix ?? { state: 'idle', position: null })))
+  const [fix, setFix] = useState<Fix>(() =>
+    DEMO ? DEMO_FIX : (lastFix ?? { state: 'idle', position: null }),
+  )
 
   const locate = useCallback(() => {
     if (DEMO) return
@@ -304,13 +323,18 @@ export function useLocation(): LocationValue {
       return
     }
     // A refresh keeps showing the current fix meanwhile.
-    setFix((f) => (f.state === 'granted' || f.state === 'outside' ? f : { state: 'asking', position: null }))
+    setFix((f) =>
+      f.state === 'granted' || f.state === 'outside' ? f : { state: 'asking', position: null },
+    )
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const p = { lat: pos.coords.latitude, lng: pos.coords.longitude }
-        update(inBeerSheva(p) ? { state: 'granted', position: p } : { state: 'outside', position: null })
+        update(
+          inBeerSheva(p) ? { state: 'granted', position: p } : { state: 'outside', position: null },
+        )
       },
-      (err) => update({ state: err.code === err.PERMISSION_DENIED ? 'denied' : 'error', position: null }),
+      (err) =>
+        update({ state: err.code === err.PERMISSION_DENIED ? 'denied' : 'error', position: null }),
       { enableHighAccuracy: false, timeout: 15_000, maximumAge: 60_000 },
     )
   }, [])
@@ -341,4 +365,59 @@ export function useLocation(): LocationValue {
   }, [tracking, locate])
 
   return { ...fix, origin: fix.position ?? BEER_SHEVA.center, request: locate }
+}
+
+const UNDO_LABEL = 'בטל'
+
+/**
+ * Removals that wait a few seconds behind a toast with "בטל". `hidden` holds
+ * the keys on their way out, for the screen to leave out; a failed write
+ * brings the row back and says why. The writes are plain promises, so they
+ * finish even if the screen that started them is gone.
+ */
+export function useUndoableRemove<K>() {
+  const { toast } = useToast()
+  const [hidden, setHidden] = useState<ReadonlySet<K>>(() => new Set())
+  const restore = useCallback(
+    (key: K) =>
+      setHidden((set) => {
+        const next = new Set(set)
+        next.delete(key)
+        return next
+      }),
+    [],
+  )
+  const remove = useCallback(
+    (key: K, message: string, write: () => Promise<unknown>) => {
+      setHidden((set) => new Set(set).add(key))
+      const job = deferred(() => {
+        write().catch((err: unknown) => {
+          restore(key)
+          toast(err instanceof Error ? err.message : String(err), { tone: 'negative' })
+        })
+      })
+      toast(message, {
+        duration: UNDO_TOAST_MS,
+        action: {
+          label: UNDO_LABEL,
+          onClick: () => {
+            if (job.cancel()) restore(key)
+            else toast('כבר נשמר, אי אפשר לבטל')
+          },
+        },
+      })
+    },
+    [toast, restore],
+  )
+  return { hidden, remove }
+}
+
+/** A toast whose "בטל" runs `undo` (the inverse write). */
+export function useUndoToast() {
+  const { toast } = useToast()
+  return useCallback(
+    (message: string, undo: () => void) =>
+      toast(message, { duration: UNDO_TOAST_MS, action: { label: UNDO_LABEL, onClick: undo } }),
+    [toast],
+  )
 }

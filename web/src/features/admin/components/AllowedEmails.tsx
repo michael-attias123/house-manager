@@ -1,20 +1,26 @@
 import { useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { ConfirmButton } from '@/components/ui/ConfirmButton'
 import { ErrorBox, Loading } from '@/components/ui/Feedback'
 import { Field, Input } from '@/components/ui/Field'
+import { ListGroup, ListRow } from '@/components/ui/ListGroup'
+import { Notice } from '@/components/ui/Notice'
+import { useToast } from '@/components/ui/Toast'
+import { useUndoToast } from '@/features/going-out/hooks'
 import { useHousehold } from '@/features/household/HouseholdProvider'
+import type { AllowedEmail } from '@/lib/db-types'
 import { useAddAllowedEmail, useAllowedEmails, useRemoveAllowedEmail } from '../hooks'
 import { isValidEmail, normalizeEmail } from '../lib/admin'
-import { Hint, Tag } from './Tag'
+import { Hint } from './Count'
 
 export function AllowedEmails() {
   const { user } = useHousehold()
   const emails = useAllowedEmails()
   const add = useAddAllowedEmail()
   const remove = useRemoveAllowedEmail()
+  const { toast } = useToast()
+  const undoToast = useUndoToast()
   const [email, setEmail] = useState('')
   const [note, setNote] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -41,16 +47,26 @@ export function AllowedEmails() {
     )
   }
 
+  /** "בטל" adds the address back, with its note. */
+  function removeRow(row: AllowedEmail) {
+    remove.mutate(row.email, {
+      onSuccess: () =>
+        undoToast('הכתובת הוסרה מהרשימה', () =>
+          add.mutate(
+            { email: row.email, note: row.note ?? '' },
+            { onError: (err) => toast(err.message, { tone: 'negative' }) },
+          ),
+        ),
+    })
+  }
+
   return (
     <div className="space-y-3">
       {list.length === 0 && (
-        <div className="flex items-start gap-2 rounded-xl bg-amber-100 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-          <p>
-            הרשימה ריקה, ולכן כל חשבון Google יכול להירשם. הוספת כתובת ראשונה סוגרת את ההרשמה לכל השאר, והכתובת
-            שלך נוספת אוטומטית.
-          </p>
-        </div>
+        <Notice tone="warning">
+          הרשימה ריקה, ולכן כל חשבון Google יכול להירשם. הוספת כתובת ראשונה סוגרת את ההרשמה לכל
+          השאר, והכתובת שלך נוספת אוטומטית.
+        </Notice>
       )}
 
       <Card>
@@ -82,7 +98,7 @@ export function AllowedEmails() {
           <Field label="הערה (לא חובה)">
             {(id) => <Input id={id} value={note} onChange={(e) => setNote(e.target.value)} />}
           </Field>
-          <Button type="submit" className="w-full" disabled={!email.trim() || add.isPending}>
+          <Button type="submit" className="w-full" disabled={!email.trim()} loading={add.isPending}>
             הוספה
           </Button>
           {invalid && <ErrorBox error="הכתובת לא נראית תקינה." />}
@@ -91,32 +107,31 @@ export function AllowedEmails() {
       </Card>
 
       {list.length > 0 && (
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+        <ListGroup title="מורשים להירשם" count={list.length}>
           {list.map((row) => {
             const own = row.email === mine
             return (
-              <li key={row.email} className="flex items-center gap-3 px-3 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="num truncate">{row.email}</span>
-                    {own && <Tag tone="brand">הכתובת שלך</Tag>}
-                  </p>
-                  {row.note && <p className="truncate text-xs text-ink-3">{row.note}</p>}
-                </div>
-                <ConfirmButton
-                  size="sm"
-                  variant="ghost"
-                  confirmLabel="להסיר?"
-                  disabled={own || remove.isPending}
-                  title={own ? 'הכתובת שלך' : undefined}
-                  onConfirm={() => remove.mutate(row.email)}
-                >
-                  הסרה
-                </ConfirmButton>
-              </li>
+              <ListRow
+                key={row.email}
+                title={<span className="num">{row.email}</span>}
+                meta={row.note || undefined}
+                trailing={own ? <Badge tone="accent">הכתובת שלך</Badge> : undefined}
+                trailingControl={
+                  own ? undefined : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={remove.isPending}
+                      onClick={() => removeRow(row)}
+                    >
+                      הסרה
+                    </Button>
+                  )
+                }
+              />
             )
           })}
-        </ul>
+        </ListGroup>
       )}
       {remove.error && <ErrorBox error={remove.error} />}
 

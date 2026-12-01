@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react'
 import { Check, ClipboardCopy, ExternalLink, Pencil } from 'lucide-react'
 import type { Venue } from '@/lib/db-types'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { Chip } from '@/components/ui/Chip'
+import { EmojiIcon } from '@/components/ui/EmojiIcon'
 import { ErrorBox } from '@/components/ui/Feedback'
 import { Textarea } from '@/components/ui/Field'
 import { Nums } from '@/components/ui/Nums'
@@ -10,7 +12,13 @@ import { Sheet } from '@/components/ui/Sheet'
 import { DealForm, DRAFT_ERRORS } from '@/components/going-out/DealForm'
 import { VenuePicker } from '@/components/going-out/VenuePicker'
 import { useImportDeals } from '../hooks'
-import { aiDealToDraft, aiInstructions, matchVenue, parseAiDeals, type AiDeal } from '../lib/aiImport'
+import {
+  aiDealToDraft,
+  aiInstructions,
+  matchVenue,
+  parseAiDeals,
+  type AiDeal,
+} from '../lib/aiImport'
 import { draftFromDeal, draftToFields, validateDraft, type DealDraft } from '../lib/draft'
 import { dealSchedule } from '../lib/format'
 import { dealKind } from '../lib/kinds'
@@ -55,7 +63,11 @@ export function ImportDealsSheet({
 
   const shown = useMemo(() => venues.filter((v) => !v.hidden && v.status !== 'rejected'), [venues])
   const instructions = useMemo(
-    () => aiInstructions(today, shown.filter((v) => v.status === 'approved').map((v) => v.name)),
+    () =>
+      aiInstructions(
+        today,
+        shown.filter((v) => v.status === 'approved').map((v) => v.name),
+      ),
     [today, shown],
   )
   const byId = useMemo(() => new Map(shown.map((v) => [v.id, v])), [shown])
@@ -139,7 +151,8 @@ export function ImportDealsSheet({
                 'אין דילים מוכנים לשמירה'
               ) : (
                 <>
-                  שמירת <span className="num">{ready.length}</span> {ready.length === 1 ? 'דיל' : 'דילים'}
+                  שמירת <span className="num">{ready.length}</span>{' '}
+                  {ready.length === 1 ? 'דיל' : 'דילים'}
                 </>
               )}
             </Button>
@@ -160,9 +173,9 @@ export function ImportDealsSheet({
                 href="https://claude.ai/new"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-brand-700 dark:text-brand-200"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-control px-3 text-sm font-medium text-accent-ink outline-none hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
-                <ExternalLink size={16} />
+                <ExternalLink size={16} aria-hidden />
                 פתיחת Claude
               </a>
             </div>
@@ -180,7 +193,8 @@ export function ImportDealsSheet({
           <li className="space-y-1">
             <p className="font-medium">2. בצ׳אט: מדביקים, מצרפים צילומי מסך ושולחים</p>
             <p className="text-ink-2">
-              סטורי, פוסט, תפריט או שלט. אפשר כמה תמונות בבת אחת. אפשר גם Claude באפליקציה בטלפון, או כל צ׳אט אחר שקורא תמונות.
+              סטורי, פוסט, תפריט או שלט. אפשר כמה תמונות בבת אחת. אפשר גם Claude באפליקציה בטלפון,
+              או כל צ׳אט אחר שקורא תמונות.
             </p>
           </li>
           <li className="space-y-2">
@@ -194,7 +208,11 @@ export function ImportDealsSheet({
               dir="ltr"
               className="font-mono text-xs"
             />
-            {parseError && <p className="text-rose-700 dark:text-rose-300">{PARSE_ERRORS[parseError]}</p>}
+            {parseError && (
+              <p role="alert" className="text-negative">
+                {PARSE_ERRORS[parseError]}
+              </p>
+            )}
             <Button className="w-full" disabled={!answer.trim()} onClick={read}>
               קריאת הדילים
             </Button>
@@ -203,7 +221,8 @@ export function ImportDealsSheet({
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-ink-2">
-            נמצאו <span className="num">{rows.length}</span> דילים. כדאי לעבור עליהם: ה־AI יכול לטעות.
+            נמצאו <span className="num">{rows.length}</span> דילים. כדאי לעבור עליהם: ה־AI יכול
+            לטעות.
             {!approve && ' הם יישמרו כהצעות של הבית, ואחרי אישור יופיעו לכולם.'}
           </p>
           {save.error && <ErrorBox error={save.error} />}
@@ -213,24 +232,28 @@ export function ImportDealsSheet({
               const venue = row.draft.venueId != null ? byId.get(row.draft.venueId) : undefined
               const blocked = p.errors.length > 0 || p.unapprovedPlace
               return (
-                <li key={row.key} className="space-y-2 rounded-2xl border border-line p-3">
+                <li key={row.key} className="space-y-2 rounded-card border border-line p-3">
                   <div className="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      className="mt-1 h-4 w-4 shrink-0"
+                    <Checkbox
+                      className="-my-2.5 shrink-0"
                       checked={row.include && !blocked}
                       disabled={blocked}
                       onChange={(e) => update(row.key, { include: e.target.checked })}
                       aria-label={`לשמור את "${row.draft.title}"`}
                     />
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="font-medium">
-                        <span aria-hidden>{dealKind(row.draft.kind).emoji}</span> {row.draft.title || 'בלי כותרת'}
+                      <p className="flex items-center gap-1.5 font-medium">
+                        <EmojiIcon
+                          emoji={dealKind(row.draft.kind).emoji}
+                          size={16}
+                          className="text-ink-2"
+                        />
+                        <span className="min-w-0">{row.draft.title || 'בלי כותרת'}</span>
                       </p>
                       <p className="text-sm text-ink-2">
                         <Nums text={dealSchedule(scheduleOf(row.draft))} />
                       </p>
-                      {row.draft.note && <p className="text-sm text-ink-3">{row.draft.note}</p>}
+                      {row.draft.note && <p className="text-sm text-ink-2">{row.draft.note}</p>}
                     </div>
                     <Button variant="ghost" size="sm" onClick={() => setEditing(row.key)}>
                       <Pencil size={14} />
@@ -244,19 +267,24 @@ export function ImportDealsSheet({
                     onPick={(venueId) => update(row.key, { draft: { ...row.draft, venueId } })}
                   />
                   {!venue && row.ai.place && (
-                    <p className="text-xs text-ink-3">
+                    <p className="text-xs text-ink-2">
                       ה־AI כתב: {row.ai.place}
-                      {row.ai.address && ` (${row.ai.address})`}. אם המקום חסר, אפשר להוסיף אותו במסך יוצאים.
+                      {row.ai.address && ` (${row.ai.address})`}. אם המקום חסר, אפשר להוסיף אותו
+                      במסך יוצאים.
                     </p>
                   )}
                   {p.unapprovedPlace && (
-                    <p className="text-sm text-rose-700 dark:text-rose-300">המקום עוד לא אושר: מאשרים אותו קודם, או שומרים כהצעה</p>
-                  )}
-                  {p.errors.filter((e) => e !== 'venue_missing' || !row.ai.place).map((e) => (
-                    <p key={e} className="text-sm text-rose-700 dark:text-rose-300">
-                      {DRAFT_ERRORS[e]}
+                    <p className="text-sm text-negative">
+                      המקום עוד לא אושר: מאשרים אותו קודם, או שומרים כהצעה
                     </p>
-                  ))}
+                  )}
+                  {p.errors
+                    .filter((e) => e !== 'venue_missing' || !row.ai.place)
+                    .map((e) => (
+                      <p key={e} className="text-sm text-negative">
+                        {DRAFT_ERRORS[e]}
+                      </p>
+                    ))}
                 </li>
               )
             })}

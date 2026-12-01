@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Map as MapIcon, Plus } from 'lucide-react'
 import type { Venue, VenueDeal } from '@/lib/db-types'
 import { Button } from '@/components/ui/Button'
 import { EmptyState, ErrorBox, Loading } from '@/components/ui/Feedback'
 import { Fab } from '@/components/ui/Fab'
+import { ListGroup } from '@/components/ui/ListGroup'
+import { Notice } from '@/components/ui/Notice'
+import { SectionAction, SectionHeader } from '@/components/ui/SectionHeader'
+import { useToast } from '@/components/ui/Toast'
 import { DealForm } from '@/components/going-out/DealForm'
 import { VenueForm } from '@/components/going-out/VenueForm'
 import { useIsAdmin } from '@/features/admin/hooks'
@@ -16,12 +20,17 @@ import { VenueSheet } from './components/VenueSheet'
 import {
   useAddDeal,
   useAddVenue,
+  useAdminDeleteDeal,
+  useAdminHideVenue,
   useAdminUpdateDeal,
   useAdminUpdateVenue,
   useDeals,
   useFavorites,
   useLocation,
   useNow,
+  useToggleFavorite,
+  useUndoableRemove,
+  useUndoToast,
   useVenues,
 } from './hooks'
 import { draftFromDeal, emptyDraft, type DealDraft, type DealFields } from './lib/draft'
@@ -56,15 +65,30 @@ export function GoingOutPage() {
   const addVenue = useAddVenue()
   const adminUpdateDeal = useAdminUpdateDeal()
   const adminUpdateVenue = useAdminUpdateVenue()
+  const adminDeleteDeal = useAdminDeleteDeal()
+  const hideVenue = useAdminHideVenue()
+  const star = useToggleFavorite()
+  const { toast } = useToast()
+  const undoToast = useUndoToast()
+  /** Deals an admin deleted, for the few seconds "בטל" still can bring them back. */
+  const removedDeals = useUndoableRemove<string>()
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
   const [shown, setShown] = useState(PAGE)
   const [panel, setPanel] = useState<Panel | null>(null)
   /** null: the search bar is closed. */
   const [query, setQuery] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const notify = useCallback((message: string) => toast(message, { tone: 'positive' }), [toast])
+  const failed = useCallback(
+    (err: Error) => toast(`השמירה נכשלה: ${err.message}`, { tone: 'negative' }),
+    [toast],
+  )
 
   const venueList = useMemo(() => venues.data ?? [], [venues.data])
-  const dealList = useMemo(() => deals.data ?? [], [deals.data])
+  const hiddenDeals = removedDeals.hidden
+  const dealList = useMemo(
+    () => (deals.data ?? []).filter((d) => !hiddenDeals.has(d.id)),
+    [deals.data, hiddenDeals],
+  )
   const sections = useMemo(
     () => buildSections(venueList, dealList, location.origin, now, filters, favorites),
     [venueList, dealList, location.origin, now, filters, favorites],
@@ -73,27 +97,32 @@ export function GoingOutPage() {
   const items = useMemo(
     () =>
       new Map(
-        buildSections(venueList, dealList, location.origin, now, NO_FILTERS, favorites).all.map((i) => [i.venue.id, i]),
+        buildSections(venueList, dealList, location.origin, now, NO_FILTERS, favorites).all.map(
+          (i) => [i.venue.id, i],
+        ),
       ),
     [venueList, dealList, location.origin, now, favorites],
   )
   const searching = (query ?? '').trim() !== ''
-  const results = useMemo(() => (searching ? searchItems(sections.all, query!) : []), [searching, sections.all, query])
-
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(null), 6000)
-    return () => clearTimeout(timer)
-  }, [notice])
+  const results = useMemo(
+    () => (searching ? searchItems(sections.all, query!) : []),
+    [searching, sections.all, query],
+  )
 
   // Stable callbacks: a Sheet re-focuses its first field when onClose changes.
   const close = useCallback(() => setPanel(null), [])
   const closeDeal = useCallback(
-    () => setPanel((p) => (p?.type === 'deal' && p.back != null ? { type: 'venue', id: p.back } : null)),
+    () =>
+      setPanel((p) =>
+        p?.type === 'deal' && p.back != null ? { type: 'venue', id: p.back } : null,
+      ),
     [],
   )
   const closeNewVenue = useCallback(
-    () => setPanel((p) => (p?.type === 'new-venue' && p.draft ? { type: 'deal', draft: p.draft } : null)),
+    () =>
+      setPanel((p) =>
+        p?.type === 'new-venue' && p.draft ? { type: 'deal', draft: p.draft } : null,
+      ),
     [],
   )
   const closeEditVenue = useCallback(
@@ -104,7 +133,12 @@ export function GoingOutPage() {
     setPanel({ type: 'deal', draft: emptyDraft(venueId), back: venueId ?? undefined })
   const newVenue = (name = '') => setPanel({ type: 'new-venue', name, draft: null })
   const card = (item: VenueItem) => (
-    <VenueCard key={item.venue.id} item={item} now={now} onOpen={() => setPanel({ type: 'venue', id: item.venue.id })} />
+    <VenueCard
+      key={item.venue.id}
+      item={item}
+      now={now}
+      onOpen={() => setPanel({ type: 'venue', id: item.venue.id })}
+    />
   )
 
   const submitDeal = (fields: DealFields) => {
@@ -113,39 +147,81 @@ export function GoingOutPage() {
     // An admin's edit: the form waits, and shows a failure itself.
     if (panel.deal) {
       return adminUpdateDeal.mutateAsync({ id: panel.deal.id, fields }).then(() => {
-        setNotice('השינויים נשמרו')
+        notify('השינויים נשמרו')
         back()
       })
     }
-    addDeal.mutate({ ...fields, id: crypto.randomUUID() }, { onError: (err) => setNotice(`השמירה נכשלה: ${err.message}`) })
-    setNotice(SAVED)
+    addDeal.mutate({ ...fields, id: crypto.randomUUID() }, { onError: failed })
+    notify(SAVED)
     back()
   }
   /** On to a deal at this place; back to its page afterwards. */
   const continueWith = (venue: Venue, draft: DealDraft | null) =>
-    setPanel({ type: 'deal', draft: { ...(draft ?? emptyDraft()), venueId: venue.id }, back: venue.id })
+    setPanel({
+      type: 'deal',
+      draft: { ...(draft ?? emptyDraft()), venueId: venue.id },
+      back: venue.id,
+    })
+
+  /** Unstarring offers "בטל"; starring shows in the button itself. */
+  const toggleFavorite = (item: VenueItem) => {
+    const venueId = item.venue.id
+    const favorite = !item.favorite
+    star.mutate(
+      { venueId, favorite },
+      { onError: (err) => toast(err.message, { tone: 'negative' }) },
+    )
+    if (!favorite) undoToast('הוסר מהמועדפים', () => star.mutate({ venueId, favorite: true }))
+  }
+  const hide = (venue: Venue) => {
+    setPanel(null)
+    hideVenue.mutate(
+      { id: venue.id, hidden: true },
+      {
+        onSuccess: () =>
+          undoToast('המקום הוסתר מהרשימה של כולם', () =>
+            hideVenue.mutate({ id: venue.id, hidden: false }, { onError: failed }),
+          ),
+        onError: failed,
+      },
+    )
+  }
+  const deleteDeal = (deal: VenueDeal) =>
+    removedDeals.remove(deal.id, 'הדיל נמחק לכולם', () => adminDeleteDeal.mutateAsync(deal.id))
 
   if (venues.isPending || deals.isPending) return <Loading />
 
   const open = panel?.type === 'venue' ? items.get(panel.id) : undefined
+  const addVenueAction = (
+    <SectionAction icon={Plus} onClick={() => newVenue()}>
+      הוספת מקום
+    </SectionAction>
+  )
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="space-y-2 pb-24">
       <LocationBar location={location} />
       {venues.error && <ErrorBox error={venues.error} />}
       {deals.error && <ErrorBox error={deals.error} />}
 
       {venueList.length === 0 ? (
-        <EmptyState icon="🗺️" title="עוד לא נטענו מקומות">
-          <p>הם נטענים פעם בשבוע מ־OpenStreetMap.</p>
-          <Button variant="secondary" size="sm" className="mt-3" onClick={() => newVenue()}>
-            <Plus size={16} />
-            הוספת מקום
-          </Button>
+        <EmptyState
+          icon={MapIcon}
+          title="עוד לא נטענו מקומות"
+          action={
+            <Button variant="secondary" onClick={() => newVenue()}>
+              <Plus size={18} />
+              הוספת מקום
+            </Button>
+          }
+        >
+          הם נטענים פעם בשבוע מ־OpenStreetMap.
         </EmptyState>
       ) : (
         <>
-          {query != null && <SearchBar value={query} onChange={setQuery} onClose={() => setQuery(null)} />}
+          {query != null && (
+            <SearchBar value={query} onChange={setQuery} onClose={() => setQuery(null)} />
+          )}
           <FilterChips
             value={filters}
             onChange={(f) => {
@@ -156,48 +232,51 @@ export function GoingOutPage() {
           />
 
           {searching ? (
-            <Section
-              title={
-                <>
-                  תוצאות (<span className="num">{results.length}</span>)
-                </>
-              }
-            >
+            <Section title="תוצאות" count={results.length}>
               {results.length === 0 ? (
-                <div className="space-y-2 rounded-2xl bg-surface-2 p-4 text-sm text-ink-2">
-                  <p>
-                    לא נמצא מקום כזה
-                    {(filters.kind !== 'all' || filters.dealsOnly || filters.memberCard) && ' בסינון הנוכחי'}. מכירים
-                    אותו? אפשר להוסיף אותו.
-                  </p>
-                  <Button variant="secondary" size="sm" onClick={() => newVenue(query!.trim())}>
-                    <Plus size={16} />
-                    הוספת מקום
-                  </Button>
-                </div>
+                <Notice
+                  icon={false}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => newVenue(query!.trim())}>
+                      <Plus size={16} />
+                      הוספת מקום
+                    </Button>
+                  }
+                >
+                  לא נמצא מקום כזה
+                  {(filters.kind !== 'all' || filters.dealsOnly || filters.memberCard) &&
+                    ' בסינון הנוכחי'}
+                  . מכירים אותו? אפשר להוסיף אותו.
+                </Notice>
               ) : (
                 results.map(card)
               )}
             </Section>
           ) : (
             <>
-              {sections.favorites.length > 0 && <Section title="מועדפים">{sections.favorites.map(card)}</Section>}
+              {sections.favorites.length > 0 && (
+                <Section title="מועדפים">{sections.favorites.map(card)}</Section>
+              )}
 
               <Section title="עכשיו">
                 {sections.now.length === 0 ? (
-                  <div className="space-y-2 rounded-2xl bg-surface-2 p-4 text-sm text-ink-2">
-                    <p>אין כרגע דילים פעילים בקרבת מקום. אפשר להוסיף דיל שמכירים, והוא יופיע מיד אצלכם.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="secondary" size="sm" onClick={() => newDeal()}>
-                        <Plus size={16} />
-                        הוספת דיל
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={() => newVenue()}>
-                        <Plus size={16} />
-                        הוספת מקום
-                      </Button>
-                    </div>
-                  </div>
+                  <Notice
+                    icon={false}
+                    action={
+                      <>
+                        <Button variant="secondary" size="sm" onClick={() => newDeal()}>
+                          <Plus size={16} />
+                          הוספת דיל
+                        </Button>
+                        <Button variant="secondary" size="sm" onClick={() => newVenue()}>
+                          <Plus size={16} />
+                          הוספת מקום
+                        </Button>
+                      </>
+                    }
+                  >
+                    אין כרגע דילים פעילים בקרבת מקום. אפשר להוסיף דיל שמכירים, והוא יופיע מיד אצלכם.
+                  </Notice>
                 ) : (
                   sections.now.map(card)
                 )}
@@ -205,50 +284,41 @@ export function GoingOutPage() {
 
               <Section title="בהמשך הערב">
                 {sections.later.length === 0 ? (
-                  <p className="px-1 text-sm text-ink-3">אין דילים שמתחילים בשעות הקרובות.</p>
+                  <p className="px-1 text-sm text-ink-2">אין דילים שמתחילים בשעות הקרובות.</p>
                 ) : (
                   sections.later.map(card)
                 )}
               </Section>
 
-              <Section
-                title={
-                  <>
-                    כל המקומות (<span className="num">{sections.all.length}</span>)
-                  </>
-                }
-                action={
-                  <Button variant="ghost" size="sm" onClick={() => newVenue()}>
-                    <Plus size={16} />
-                    הוספת מקום
-                  </Button>
-                }
-              >
+              <Section title="כל המקומות" count={sections.all.length} action={addVenueAction}>
                 {sections.all.length === 0 ? (
-                  <div className="space-y-2 rounded-2xl bg-surface-2 p-4 text-sm text-ink-2">
-                    <p>אין מקומות שמתאימים לסינון. מכירים מקום שחסר כאן? אפשר להוסיף אותו.</p>
-                    <Button variant="secondary" size="sm" onClick={() => newVenue()}>
-                      <Plus size={16} />
-                      הוספת מקום
-                    </Button>
-                  </div>
+                  <Notice icon={false}>
+                    אין מקומות שמתאימים לסינון. מכירים מקום שחסר כאן? אפשר להוסיף אותו.
+                  </Notice>
                 ) : (
-                  <>
-                    {sections.all.slice(0, shown).map(card)}
-                    {sections.all.length > shown && (
-                      <Button variant="secondary" className="w-full" onClick={() => setShown((n) => n + PAGE)}>
-                        הצגת עוד
-                      </Button>
-                    )}
-                  </>
+                  sections.all.slice(0, shown).map(card)
                 )}
               </Section>
+              {sections.all.length > shown && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => setShown((n) => n + PAGE)}
+                >
+                  הצגת עוד
+                </Button>
+              )}
             </>
           )}
 
-          <p className="text-center text-xs text-ink-3">
+          <p className="pt-4 text-center text-xs text-ink-2">
             נתוני המקומות: ©{' '}
-            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent-ink underline underline-offset-4"
+            >
               תורמי OpenStreetMap
             </a>
             . חסר מקום או שהפרטים לא נכונים? אפשר להוסיף מקום, והוא יעבור לאישור.
@@ -261,17 +331,6 @@ export function GoingOutPage() {
         הוספת דיל
       </Fab>
 
-      {notice && (
-        // A tap dismisses it, in case it covers a field.
-        <p
-          role="status"
-          onClick={() => setNotice(null)}
-          className="fixed inset-x-4 bottom-[calc(10rem+env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md rounded-xl bg-ink px-4 py-3 text-sm text-page shadow-lg"
-        >
-          {notice}
-        </p>
-      )}
-
       {open && (
         <VenueSheet
           item={open}
@@ -280,12 +339,13 @@ export function GoingOutPage() {
           admin={isAdmin}
           onClose={close}
           onAddDeal={() => newDeal(open.venue.id)}
-          onEditDeal={(deal) => setPanel({ type: 'deal', draft: draftFromDeal(deal), deal, back: deal.venue_id })}
+          onToggleFavorite={() => toggleFavorite(open)}
+          onEditDeal={(deal) =>
+            setPanel({ type: 'deal', draft: draftFromDeal(deal), deal, back: deal.venue_id })
+          }
+          onDeleteDeal={deleteDeal}
           onEditVenue={() => setPanel({ type: 'edit-venue', venue: open.venue })}
-          onHidden={() => {
-            setPanel(null)
-            setNotice('המקום הוסתר מהרשימה של כולם')
-          }}
+          onHide={() => hide(open.venue)}
         />
       )}
       {panel?.type === 'deal' && (
@@ -297,7 +357,9 @@ export function GoingOutPage() {
           initial={panel.draft}
           onClose={closeDeal}
           onSubmit={submitDeal}
-          onAddVenue={panel.deal ? undefined : (draft, name) => setPanel({ type: 'new-venue', name, draft })}
+          onAddVenue={
+            panel.deal ? undefined : (draft, name) => setPanel({ type: 'new-venue', name, draft })
+          }
           onImport={panel.deal ? undefined : () => setPanel({ type: 'import' })}
         />
       )}
@@ -309,7 +371,7 @@ export function GoingOutPage() {
           onDone={(count, approved) => {
             setPanel(null)
             const one = count === 1
-            setNotice(
+            notify(
               approved
                 ? one
                   ? 'הדיל נוסף לכולם'
@@ -328,7 +390,7 @@ export function GoingOutPage() {
           onClose={closeNewVenue}
           onSubmit={async (fields: VenueFields) => {
             const venue = await addVenue.mutateAsync(fields)
-            setNotice('המקום נשמר לבית שלכם ונשלח לאישור. אחרי אישור יופיע לכולם.')
+            notify('המקום נשמר לבית שלכם ונשלח לאישור. אחרי אישור יופיע לכולם.')
             continueWith(venue, panel.draft)
           }}
           onPick={(venue) => continueWith(venue, panel.draft)}
@@ -344,7 +406,7 @@ export function GoingOutPage() {
           onClose={closeEditVenue}
           onSubmit={async (fields: VenueFields) => {
             await adminUpdateVenue.mutateAsync({ id: panel.venue.id, fields })
-            setNotice('השינויים נשמרו')
+            notify('השינויים נשמרו')
             closeEditVenue()
           }}
         />
@@ -353,13 +415,28 @@ export function GoingOutPage() {
   )
 }
 
-function Section({ title, action, children }: { title: ReactNode; action?: ReactNode; children: ReactNode }) {
+/** A titled list of places; a notice or a line of text in their place stands alone. */
+function Section({
+  title,
+  count,
+  action,
+  children,
+}: {
+  title: string
+  count?: number
+  action?: ReactNode
+  children: ReactNode
+}) {
+  if (Array.isArray(children)) {
+    return (
+      <ListGroup title={title} count={count} action={action}>
+        {children}
+      </ListGroup>
+    )
+  }
   return (
-    <section className="space-y-2">
-      <div className="flex min-h-8 items-center justify-between px-1">
-        <h2 className="text-sm font-semibold text-ink-2">{title}</h2>
-        {action}
-      </div>
+    <section>
+      <SectionHeader title={title} count={count} action={action} />
       {children}
     </section>
   )
