@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FrequentItem, ItemCategory, ListItem } from '@/lib/db-types'
 import { useRealtimeInvalidate } from '@/lib/realtime'
+import { todayISO } from '@/lib/dates'
 import { useHousehold } from '@/features/household/HouseholdProvider'
+import { saveDefaultSplitExpense } from '@/features/expenses/api'
+import { expenseKeys } from '@/features/expenses/hooks'
 import {
   addItem,
   completeTrip,
@@ -12,6 +15,7 @@ import {
   fetchItemCategories,
   fetchItems,
   fetchProductLink,
+  restoreItems,
   saveItemCategory,
   uncheckAll,
   updateItem,
@@ -243,6 +247,20 @@ export function useDeleteItems(listId: string) {
   )
 }
 
+/** Undo: puts rows back as they were, optimistically. */
+export function useRestoreItems(listId: string) {
+  return useOptimisticItems<ListItem[]>(
+    listId,
+    (rows) => restoreItems(rows),
+    (items, rows) => {
+      const back = new Map(rows.map((r) => [r.id, r]))
+      const kept = items.map((i) => back.get(i.id) ?? i)
+      const missing = rows.filter((r) => !items.some((i) => i.id === r.id))
+      return [...kept, ...missing].sort((a, b) => a.created_at.localeCompare(b.created_at))
+    },
+  )
+}
+
 export function useUncheckAll(listId: string) {
   return useOptimisticItems<void>(
     listId,
@@ -261,4 +279,47 @@ export function useCompleteTrip() {
       void queryClient.invalidateQueries({ queryKey: shoppingKeys.frequent(household.id) })
     },
   })
+}
+
+/** What the "סיימתי קנייה" sheet collects; written by useFinishTrip(). */
+export interface TripDraft {
+  storeId: number | null
+  storeName: string | null
+  total: number | null
+  /** Adds the receipt to the shared expenses, split by the default shares. */
+  addExpense: boolean
+  paidBy: string
+}
+
+/** complete_trip, then (optionally) the receipt as a default-split expense. */
+export function useFinishTrip(listId: string) {
+  const { household, members } = useHousehold()
+  const queryClient = useQueryClient()
+  const completeTrip = useCompleteTrip()
+  return async (draft: TripDraft) => {
+    const date = todayISO()
+    const tripId = await completeTrip.mutateAsync({
+      listId,
+      storeId: draft.storeId,
+      storeName: draft.storeName,
+      total: draft.total,
+      tripDate: date,
+    })
+    if (draft.addExpense && draft.total) {
+      await saveDefaultSplitExpense(
+        {
+          householdId: household.id,
+          description: draft.storeName ? `קניות ב${draft.storeName}` : 'קניות בסופר',
+          amount: draft.total,
+          paidBy: draft.paidBy,
+          category: 'groceries',
+          date,
+          source: 'trip',
+          sourceId: tripId,
+        },
+        members,
+      )
+      void queryClient.invalidateQueries({ queryKey: expenseKeys.all(household.id) })
+    }
+  }
 }

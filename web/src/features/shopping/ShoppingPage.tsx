@@ -1,33 +1,37 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { BarChart3, CheckSquare, RotateCcw, ShoppingBag } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ListChecks, RotateCcw, ShoppingBag, ShoppingBasket, Store } from 'lucide-react'
 import type { ListItem } from '@/lib/db-types'
-import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/Button'
 import { EmptyState, ErrorBox, Loading } from '@/components/ui/Feedback'
+import { ListGroup } from '@/components/ui/ListGroup'
+import { SectionAction } from '@/components/ui/SectionHeader'
+import { useToast } from '@/components/ui/Toast'
 import { AddItemBar } from './components/AddItemBar'
-import { CategoryPicker } from './components/CategoryPicker'
 import { CompleteTripSheet } from './components/CompleteTripSheet'
 import { EditItemSheet } from './components/EditItemSheet'
 import { ItemRow } from './components/ItemRow'
 import { SelectionBar } from './components/SelectionBar'
 import { SHOPPING_CATEGORIES, getCategory, parseItemInput } from './lib/categories'
 import { categoryKey } from './lib/classify'
+import { UNDO_MS, withIds } from './lib/deferred'
 import { findDuplicate } from './lib/duplicates'
 import { learnedMap } from './lib/resolve'
+import { useDeferredQueue } from './lib/useDeferredQueue'
+import { deletedMessage, tripMessage, uncheckedMessage } from './lib/wording'
 import {
   useAddItem,
   useDefaultList,
-  useDeleteItem,
   useDeleteItems,
+  useFinishTrip,
   useFrequentItems,
   useItemCategories,
-  useLearnCategory,
   useListItems,
   useMoveItem,
+  useRestoreItems,
   useToggleItem,
   useUncheckAll,
   useUpdateItem,
+  type TripDraft,
 } from './hooks'
 
 export function ShoppingPage() {
@@ -37,16 +41,20 @@ export function ShoppingPage() {
   return <ShoppingList listId={list.data.id} />
 }
 
+const UNDO = 'בטל'
+
 function ShoppingList({ listId }: { listId: string }) {
+  const { toast } = useToast()
   const items = useListItems(listId)
   const frequent = useFrequentItems()
   const addItem = useAddItem(listId)
   const toggleItem = useToggleItem(listId)
   const updateItem = useUpdateItem(listId)
-  const deleteItem = useDeleteItem(listId)
+  const deleteItems = useDeleteItems(listId)
+  const restoreItems = useRestoreItems(listId)
   const uncheckAll = useUncheckAll(listId)
   const moveItem = useMoveItem(listId)
-  const learnCategory = useLearnCategory()
+  const finishTrip = useFinishTrip(listId)
   // Loaded here so a new item can use what the household taught the list.
   const categories = useItemCategories()
   // A suggestion from the purchase history follows the department chosen
@@ -56,17 +64,26 @@ function ShoppingList({ listId }: { listId: string }) {
     return (frequent.data ?? []).map((f) => ({ ...f, category: learned.get(categoryKey(f.name)) ?? f.category }))
   }, [frequent.data, categories.data])
   const [editing, setEditing] = useState<ListItem | null>(null)
-  const [moving, setMoving] = useState<ListItem | null>(null)
   const [completing, setCompleting] = useState(false)
-  const deleteItems = useDeleteItems(listId)
   // Selection mode (a long press on an item): null when not selecting.
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null)
   // "Already on the list": the item that was added again, for 3 seconds.
   const [repeated, setRepeated] = useState<ListItem | null>(null)
 
-  const { groups, checked } = useMemo(() => groupItems(items.data ?? []), [items.data])
+  // Deletes and finished trips wait a few seconds (UNDO_MS) before they are
+  // written; meanwhile their items are hidden here, and "בטל" brings them back.
+  const queue = useDeferredQueue()
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
+  const hide = (ids: string[]) => setHidden((h) => withIds(h, ids, true))
+  const unhide = (ids: string[]) => setHidden((h) => withIds(h, ids, false))
+
+  const visible = useMemo(
+    () => (items.data ?? []).filter((i) => !hidden.has(i.id)),
+    [items.data, hidden],
+  )
+  const { groups, checked } = useMemo(() => groupItems(visible), [visible])
   const openCount = groups.reduce((n, g) => n + g.items.length, 0)
-  const allIds = useMemo(() => (items.data ?? []).map((i) => i.id), [items.data])
+  const allIds = useMemo(() => visible.map((i) => i.id), [visible])
   // Items the partner deleted meanwhile drop out of the selection.
   const selectedIds = selected ? allIds.filter((id) => selected.has(id)) : []
   const selecting = selected !== null
@@ -80,30 +97,85 @@ function ShoppingList({ listId }: { listId: string }) {
 
   useEffect(() => {
     if (!repeated) return
-    document.querySelector(`[data-item-id="${repeated.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    document
+      .querySelector(`[data-item-id="${repeated.id}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     const timer = setTimeout(() => setRepeated(null), 3000)
     return () => clearTimeout(timer)
   }, [repeated])
 
-  /** Adds or removes ids from the selection; an empty selection ends it. */
+  /** Adds or removes ids from the selection. */
   const select = (ids: string[]) =>
     setSelected((current) => {
       const next = new Set(current ?? [])
-      const all = ids.every((id) => next.has(id))
+      const all = ids.length > 0 && ids.every((id) => next.has(id))
       for (const id of ids) {
         if (all) next.delete(id)
         else next.add(id)
       }
-      return next.size > 0 ? next : null
+      return next
     })
 
   const add = (text: string, from?: { category: string; barcode: string | null }) => {
-    const same = findDuplicate(items.data ?? [], parseItemInput(text).name)
+    const same = findDuplicate(visible, parseItemInput(text).name)
     if (same) {
       setRepeated(same)
       return
     }
     addItem.mutate({ id: crypto.randomUUID(), text, category: from?.category, barcode: from?.barcode })
+  }
+
+  /** Deletes after the undo window. A late "בטל" puts the rows back as they were. */
+  const removeLater = (rows: ListItem[]) => {
+    if (rows.length === 0) return
+    const ids = rows.map((r) => r.id)
+    hide(ids)
+    const job = queue.schedule(() =>
+      deleteItems.mutate(ids, {
+        onError: () => toast('המחיקה לא נשמרה. הפריטים חזרו לרשימה.', { tone: 'negative' }),
+        onSettled: () => unhide(ids),
+      }),
+    )
+    toast(deletedMessage(rows.map((r) => r.name)), {
+      duration: UNDO_MS,
+      action: {
+        label: UNDO,
+        onClick: () => {
+          if (queue.cancel(job)) unhide(ids)
+          else restoreItems.mutate(rows)
+        },
+      },
+    })
+  }
+
+  const uncheckAllWithUndo = () => {
+    const before = checked
+    uncheckAll.mutate()
+    toast(uncheckedMessage(before.length), {
+      action: { label: UNDO, onClick: () => restoreItems.mutate(before) },
+    })
+  }
+
+  /** Writes the trip after the undo window; until then the cart's items are hidden. */
+  const finishLater = (draft: TripDraft) => {
+    const ids = checked.map((i) => i.id)
+    hide(ids)
+    const job = queue.schedule(() => {
+      finishTrip(draft)
+        .catch(() => toast('הקנייה לא נשמרה. הפריטים נשארו בעגלה.', { tone: 'negative' }))
+        .finally(() => unhide(ids))
+    })
+    toast(tripMessage(ids.length, draft.addExpense && Boolean(draft.total)), {
+      tone: 'positive',
+      duration: UNDO_MS,
+      action: {
+        label: UNDO,
+        onClick: () => {
+          if (queue.cancel(job)) unhide(ids)
+          else toast('הקנייה כבר נשמרה ואי אפשר לבטל אותה מכאן.')
+        },
+      },
+    })
   }
 
   const rowProps = (item: ListItem) => ({
@@ -116,91 +188,95 @@ function ShoppingList({ listId }: { listId: string }) {
     highlighted: repeated?.id === item.id,
   })
 
+  const selectAllAction = (ids: string[], label: string) => (
+    <SectionAction onClick={() => select(ids)} aria-label={label}>
+      {ids.every((id) => selected?.has(id)) ? 'ניקוי' : 'בחירה'}
+    </SectionAction>
+  )
+
   if (items.isPending) return <Loading />
 
-  return (
-    <div className={cn('space-y-4', selecting ? 'pb-40' : 'pb-24')}>
-      <AddItemBar items={items.data ?? []} frequent={suggestions} onAdd={add} />
-      {repeated && (
-        <p role="status" className="rounded-xl bg-surface-2 px-3 py-2 text-sm text-ink-2">
-          {repeated.name} כבר {repeated.checked ? 'בעגלה' : 'ברשימה'}
-        </p>
-      )}
-      {items.error && <ErrorBox error={items.error} />}
+  const empty = openCount === 0 && checked.length === 0
 
-      {openCount === 0 && checked.length === 0 ? (
-        <EmptyState icon="🧺" title="הרשימה ריקה">
-          מוסיפים פריט למעלה, והוא מופיע מיד גם אצל השני.
+  return (
+    <div className="pb-2">
+      {items.error && <ErrorBox error={items.error} className="mb-3" />}
+
+      {empty ? (
+        <EmptyState icon={ShoppingBasket} title="הרשימה ריקה">
+          מוסיפים פריט בשורה שלמטה, והוא מופיע מיד גם אצל השני.
         </EmptyState>
       ) : (
-        <div className="flex items-center justify-between text-sm text-ink-2">
-          <span>
-            {openCount > 0 ? `${openCount} פריטים לקנות` : 'הכל בעגלה 🎉'}
-          </span>
+        <div className="flex min-h-11 items-center gap-1">
+          <p className="min-w-0 flex-1 text-sm text-ink-2">
+            {openCount > 0 ? (
+              <>
+                <span className="num font-medium text-ink">{openCount}</span> לקנות
+              </>
+            ) : (
+              'הכל בעגלה'
+            )}
+          </p>
           {!selecting && (
-            <Button variant="ghost" size="sm" className="ms-auto me-2" onClick={() => setSelected(new Set())}>
-              <CheckSquare size={14} />
+            <SectionAction icon={ListChecks} onClick={() => setSelected(new Set())}>
               בחירה
-            </Button>
+            </SectionAction>
           )}
-          <Link to="/prices" className="flex items-center gap-1 text-brand-700 dark:text-brand-200">
-            <BarChart3 size={16} />
+          <SectionAction icon={Store} to="/prices" className="ms-2">
             איפה הכי זול?
-          </Link>
+          </SectionAction>
         </div>
       )}
 
       {groups.map((group) => (
-        <section key={group.id}>
-          <h3 className="mb-1 px-2 text-sm font-semibold text-ink-2">
-            <SectionTitle
-              selecting={selecting}
-              onSelectAll={() => select(group.items.map((i) => i.id))}
-              label={`בחירת כל ${group.label}`}
-            >
-              <span aria-hidden>{group.emoji}</span>
-              {group.label}
-            </SectionTitle>
-          </h3>
-          {group.id === 'other' && !selecting && (
-            <p className="mb-1 px-2 text-xs text-ink-3">
-              לא זיהינו את המחלקה. נוגעים באייקון כדי לסדר, והאפליקציה תזכור.
-            </p>
-          )}
-          <ul className="rounded-2xl border border-line bg-surface p-1">
-            {group.items.map((item) => (
-              <ItemRow
-                key={item.id}
-                {...rowProps(item)}
-                onToggle={() => toggleItem.mutate({ id: item.id, checked: true })}
-                onMove={() => setMoving(item)}
-                onQuantity={(quantity) => updateItem.mutate({ id: item.id, patch: { quantity } })}
-              />
-            ))}
-          </ul>
-        </section>
+        <ListGroup
+          key={group.id}
+          title={group.label}
+          count={group.items.length}
+          action={
+            selecting
+              ? selectAllAction(
+                  group.items.map((i) => i.id),
+                  `בחירת כל הפריטים ב${group.label}`,
+                )
+              : undefined
+          }
+          footer={
+            group.id === 'other' && !selecting
+              ? 'לא זיהינו את המחלקה. פותחים פריט ובוחרים מחלקה, והאפליקציה תזכור.'
+              : undefined
+          }
+        >
+          {group.items.map((item) => (
+            <ItemRow
+              key={item.id}
+              {...rowProps(item)}
+              onToggle={() => toggleItem.mutate({ id: item.id, checked: true })}
+              onQuantity={(quantity) => updateItem.mutate({ id: item.id, patch: { quantity } })}
+            />
+          ))}
+        </ListGroup>
       ))}
 
       {checked.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between px-2">
-            <h3 className="text-sm font-semibold text-ink-2">
-              <SectionTitle
-                selecting={selecting}
-                onSelectAll={() => select(checked.map((i) => i.id))}
-                label="בחירת כל מה שבעגלה"
-              >
-                בעגלה ({checked.length})
-              </SectionTitle>
-            </h3>
-            {!selecting && (
-              <Button variant="ghost" size="sm" onClick={() => uncheckAll.mutate()}>
-                <RotateCcw size={14} />
-                ביטול סימון
-              </Button>
-            )}
-          </div>
-          <ul className="rounded-2xl border border-line bg-surface p-1">
+        <>
+          <ListGroup
+            title="בעגלה"
+            count={checked.length}
+            className="mt-4"
+            action={
+              selecting ? (
+                selectAllAction(
+                  checked.map((i) => i.id),
+                  'בחירת כל מה שבעגלה',
+                )
+              ) : (
+                <SectionAction icon={RotateCcw} onClick={uncheckAllWithUndo}>
+                  ביטול סימון
+                </SectionAction>
+              )
+            }
+          >
             {checked.map((item) => (
               <ItemRow
                 key={item.id}
@@ -208,77 +284,69 @@ function ShoppingList({ listId }: { listId: string }) {
                 onToggle={() => toggleItem.mutate({ id: item.id, checked: false })}
               />
             ))}
-          </ul>
+          </ListGroup>
           {!selecting && (
-            <Button className="w-full" size="lg" onClick={() => setCompleting(true)}>
-              <ShoppingBag size={20} />
-              סיימתי קנייה
+            <Button className="mt-3 w-full" size="lg" onClick={() => setCompleting(true)}>
+              <ShoppingBag size={20} aria-hidden />
+              סיום הקנייה
             </Button>
           )}
-        </section>
+        </>
       )}
 
-      {selecting && (
-        <SelectionBar
-          count={selectedIds.length}
-          total={allIds.length}
-          onSelectAll={() => setSelected(new Set(allIds))}
-          onDelete={() => {
-            deleteItems.mutate(selectedIds)
-            setSelected(null)
-          }}
-          onCancel={() => setSelected(null)}
+      {selecting ? (
+        <>
+          {/* Keeps the end of the list clear of the bar, like the add bar's spacer. */}
+          <div aria-hidden className="h-16" />
+          <SelectionBar
+            count={selectedIds.length}
+            total={allIds.length}
+            onSelectAll={() => setSelected(new Set(allIds))}
+            onDelete={() => {
+              removeLater(visible.filter((i) => selected?.has(i.id)))
+              setSelected(null)
+            }}
+            onCancel={() => setSelected(null)}
+          />
+        </>
+      ) : (
+        <AddItemBar
+          items={visible}
+          frequent={suggestions}
+          onAdd={add}
+          notice={
+            repeated && (
+              <>
+                {repeated.name} כבר {repeated.checked ? 'בעגלה' : 'ברשימה'}
+              </>
+            )
+          }
         />
       )}
+
       {editing && (
         <EditItemSheet
           item={editing}
           onClose={() => setEditing(null)}
           onSave={(patch) => {
-            updateItem.mutate({ id: editing.id, patch })
-            if (patch.category && patch.category !== editing.category) {
-              learnCategory.mutate({ name: patch.name ?? editing.name, category: patch.category })
+            const { category, ...rest } = patch
+            updateItem.mutate({ id: editing.id, patch: rest })
+            // A new department moves the item's twins too and is remembered.
+            if (category && category !== editing.category) {
+              moveItem.mutate({ item: { ...editing, ...rest }, category })
             }
           }}
-          onDelete={() => deleteItem.mutate(editing.id)}
-        />
-      )}
-      {moving && (
-        <CategoryPicker
-          item={moving}
-          onPick={(category) => moveItem.mutate({ item: moving, category })}
-          onClose={() => setMoving(null)}
+          onDelete={() => removeLater([editing])}
         />
       )}
       {completing && (
-        <CompleteTripSheet listId={listId} checkedCount={checked.length} onClose={() => setCompleting(false)} />
+        <CompleteTripSheet
+          checkedCount={checked.length}
+          onClose={() => setCompleting(false)}
+          onSubmit={finishLater}
+        />
       )}
     </div>
-  )
-}
-
-/** A section heading; while selecting, a button that selects the section. */
-function SectionTitle({
-  selecting,
-  onSelectAll,
-  label,
-  children,
-}: {
-  selecting: boolean
-  onSelectAll: () => void
-  label: string
-  children: ReactNode
-}) {
-  if (!selecting) return <span className="flex items-center gap-2">{children}</span>
-  return (
-    <button
-      type="button"
-      onClick={onSelectAll}
-      className="flex items-center gap-2 rounded-lg py-1 text-brand-700 active:bg-surface-2 dark:text-brand-200"
-      aria-label={label}
-    >
-      {children}
-    </button>
   )
 }
 

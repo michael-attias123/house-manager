@@ -51,6 +51,16 @@ export async function deleteItems(ids: string[]): Promise<void> {
   unwrap(await supabase.from('list_items').delete().in('id', ids))
 }
 
+/**
+ * Puts rows back as they were (undo): deleted ones return with their id,
+ * changed ones get their earlier values.
+ */
+export async function restoreItems(rows: ListItem[]): Promise<void> {
+  if (rows.length === 0) return
+  const values = rows.map(({ updated_at: _updated, ...row }) => row)
+  unwrap(await supabase.from('list_items').upsert(values, { onConflict: 'id' }))
+}
+
 export async function uncheckAll(listId: string): Promise<void> {
   unwrap(
     await supabase

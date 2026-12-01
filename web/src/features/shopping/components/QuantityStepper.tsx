@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { focusRing } from '@/components/ui/tones'
 
 interface QuantityStepperProps {
   name: string
@@ -11,7 +12,13 @@ interface QuantityStepperProps {
 
 const CLOSE_AFTER_MS = 3000
 
-/** The quantity as a pill; a tap opens − n + in place, which closes by itself. */
+const stepButton = cn(
+  'flex size-11 items-center justify-center rounded-control text-ink transition-colors duration-(--dur-fast) ease-out-soft',
+  'enabled:active:bg-line disabled:text-ink-3 disabled:opacity-50',
+  focusRing,
+)
+
+/** The quantity as a 44px pill; a tap opens − n + in place, which closes by itself. */
 export function QuantityStepper({ name, quantity, unit, onChange }: QuantityStepperProps) {
   const [open, setOpen] = useState(false)
   const [touched, setTouched] = useState(0)
@@ -30,8 +37,11 @@ export function QuantityStepper({ name, quantity, unit, onChange }: QuantityStep
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          'num flex h-8 min-w-10 shrink-0 items-center justify-center rounded-lg px-2 text-sm active:bg-surface-2',
-          quantity === 1 ? 'text-ink-3' : 'bg-surface-2 font-medium text-ink',
+          'num flex h-11 min-w-11 shrink-0 items-center justify-center rounded-control px-2 text-sm transition-colors duration-(--dur-fast)',
+          quantity === 1
+            ? 'text-ink-3 hover:bg-surface-2 active:bg-surface-2'
+            : 'bg-surface-2 font-medium text-ink active:bg-line',
+          focusRing,
         )}
         aria-label={`כמות של ${name}: ${label}. שינוי כמות`}
       >
@@ -46,26 +56,25 @@ export function QuantityStepper({ name, quantity, unit, onChange }: QuantityStep
   }
 
   return (
-    <div className="flex shrink-0 items-center rounded-lg bg-surface-2" role="group" aria-label={`כמות של ${name}`}>
+    <div
+      className="flex shrink-0 items-center rounded-control bg-surface-2"
+      role="group"
+      aria-label={`כמות של ${name}`}
+    >
       <button
         type="button"
         onClick={() => step(-1)}
         disabled={quantity <= 1}
-        className="flex h-8 w-8 items-center justify-center rounded-lg active:bg-line disabled:opacity-30"
+        className={stepButton}
         aria-label="פחות"
       >
-        <Minus size={16} />
+        <Minus size={18} aria-hidden />
       </button>
       <span className="num min-w-6 text-center text-sm font-medium" aria-live="polite">
         {label}
       </span>
-      <button
-        type="button"
-        onClick={() => step(1)}
-        className="flex h-8 w-8 items-center justify-center rounded-lg active:bg-line"
-        aria-label="יותר"
-      >
-        <Plus size={16} />
+      <button type="button" onClick={() => step(1)} className={stepButton} aria-label="יותר">
+        <Plus size={18} aria-hidden />
       </button>
     </div>
   )

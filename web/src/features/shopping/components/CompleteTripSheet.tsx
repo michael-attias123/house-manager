@@ -1,39 +1,34 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { ShoppingBag } from 'lucide-react'
-import { todayISO } from '@/lib/dates'
 import { formatILS, parseAmount } from '@/lib/money'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { Field, Input, Select } from '@/components/ui/Field'
-import { ErrorBox } from '@/components/ui/Feedback'
 import { Segmented } from '@/components/ui/Segmented'
 import { Sheet } from '@/components/ui/Sheet'
 import { useHousehold } from '@/features/household/HouseholdProvider'
-import { saveDefaultSplitExpense } from '@/features/expenses/api'
-import { useStores, useChains } from '@/features/prices/hooks'
-import { useQueryClient } from '@tanstack/react-query'
-import { expenseKeys } from '@/features/expenses/hooks'
-import { useCompleteTrip } from '../hooks'
+import { useChains, useStores } from '@/features/prices/hooks'
+import type { TripDraft } from '../hooks'
 
 interface CompleteTripSheetProps {
-  listId: string
   checkedCount: number
   onClose: () => void
+  /** The page writes the trip after a short undo window. */
+  onSubmit: (draft: TripDraft) => void
 }
 
 const OTHER = 'other'
 
-export function CompleteTripSheet({ listId, checkedCount, onClose }: CompleteTripSheetProps) {
-  const { household, members, user, me, partner } = useHousehold()
-  const queryClient = useQueryClient()
+export function CompleteTripSheet({ checkedCount, onClose, onSubmit }: CompleteTripSheetProps) {
+  const { members, user, me, partner } = useHousehold()
   const stores = useStores()
   const chains = useChains()
-  const completeTrip = useCompleteTrip()
   const [storeId, setStoreId] = useState<string>(OTHER)
   const [storeName, setStoreName] = useState('')
   const [total, setTotal] = useState('')
   const [paidBy, setPaidBy] = useState(user.id)
   const [addExpense, setAddExpense] = useState(true)
-  const [error, setError] = useState<unknown>(null)
+  const paidById = useId()
 
   const chainName = useMemo(
     () => new Map((chains.data ?? []).map((c) => [c.id, c.name])),
@@ -42,63 +37,40 @@ export function CompleteTripSheet({ listId, checkedCount, onClose }: CompleteTri
   const amount = parseAmount(total)
   const store = stores.data?.find((s) => String(s.id) === storeId)
 
-  async function submit() {
-    setError(null)
-    try {
-      const name = store ? store.name : storeName.trim() || null
-      const tripId = await completeTrip.mutateAsync({
-        listId,
-        storeId: store?.id ?? null,
-        storeName: name,
-        total: amount,
-        tripDate: todayISO(),
-      })
-      if (addExpense && amount) {
-        await saveDefaultSplitExpense(
-          {
-            householdId: household.id,
-            description: name ? `קניות ב${name}` : 'קניות בסופר',
-            amount,
-            paidBy,
-            category: 'groceries',
-            date: todayISO(),
-            source: 'trip',
-            sourceId: tripId,
-          },
-          members,
-        )
-        void queryClient.invalidateQueries({ queryKey: expenseKeys.all(household.id) })
-      }
-      onClose()
-    } catch (err) {
-      setError(err)
-    }
+  function submit() {
+    onSubmit({
+      storeId: store?.id ?? null,
+      storeName: store ? store.name : storeName.trim() || null,
+      total: amount,
+      addExpense: members.length > 1 && addExpense,
+      paidBy,
+    })
+    onClose()
   }
-
-  const shareLabel = partner
-    ? `${me?.display_name} ${me?.default_share_pct}% · ${partner.display_name} ${partner.default_share_pct}%`
-    : ''
 
   return (
     <Sheet
       open
       onClose={onClose}
-      title="סיימתי קנייה"
+      title="סיום הקנייה"
       footer={
-        <Button className="w-full" onClick={submit} disabled={completeTrip.isPending}>
-          <ShoppingBag size={18} />
-          סיום ({checkedCount} פריטים)
+        <Button className="w-full" onClick={submit}>
+          <ShoppingBag size={18} aria-hidden />
+          <span>
+            סיום, <span className="num">{checkedCount}</span> {checkedCount === 1 ? 'פריט' : 'פריטים'}
+          </span>
         </Button>
       }
     >
       <div className="space-y-4">
         <p className="text-sm text-ink-2">
-          הפריטים שסימנתם יעברו להיסטוריה, ומה שלא נקנה יישאר ברשימה.
+          {checkedCount === 1 ? 'הפריט שבעגלה עובר' : 'הפריטים שבעגלה עוברים'}{' '}
+          להיסטוריה, ומה שלא נקנה נשאר ברשימה.
         </p>
-        <Field label="איפה קניתם?">
+        <Field label="איפה הייתה הקנייה?">
           {(id) => (
             <Select id={id} value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-              <option value={OTHER}>אחר / לא חשוב</option>
+              <option value={OTHER}>אחר או לא חשוב</option>
               {(stores.data ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {chainName.get(s.chain_id) ?? s.chain_id} · {s.name}
@@ -126,29 +98,43 @@ export function CompleteTripSheet({ listId, checkedCount, onClose }: CompleteTri
         {members.length > 1 && (
           <>
             <div className="space-y-1.5">
-              <span className="block text-sm font-medium text-ink-2">מי שילם?</span>
+              <span id={paidById} className="block text-sm font-medium text-ink-2">
+                מי שילם?
+              </span>
               <Segmented
+                role="radiogroup"
+                aria-labelledby={paidById}
                 value={paidBy}
                 onChange={setPaidBy}
                 options={members.map((m) => ({ value: m.user_id, label: m.display_name }))}
               />
             </div>
-            <label className="flex items-start gap-3 rounded-xl bg-surface-2 p-3">
-              <input
-                type="checkbox"
-                checked={addExpense}
-                onChange={(e) => setAddExpense(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-brand-700"
-              />
-              <span className="text-sm">
-                להוסיף להתחשבנות
-                {amount ? ` (${formatILS(amount)})` : ''}
-                <span className="block text-ink-3">{shareLabel}</span>
-              </span>
-            </label>
+            <Checkbox
+              checked={addExpense}
+              onChange={(e) => setAddExpense(e.target.checked)}
+              className="rounded-control bg-surface-2 px-3"
+              label={
+                <>
+                  להוסיף להתחשבנות
+                  {amount ? (
+                    <>
+                      {' '}
+                      (<span className="num">{formatILS(amount)}</span>)
+                    </>
+                  ) : null}
+                </>
+              }
+              description={
+                partner ? (
+                  <>
+                    {me?.display_name} <span className="num">{me?.default_share_pct}%</span> ·{' '}
+                    {partner.display_name} <span className="num">{partner.default_share_pct}%</span>
+                  </>
+                ) : undefined
+              }
+            />
           </>
         )}
-        {error != null && <ErrorBox error={error} />}
       </div>
     </Sheet>
   )
